@@ -201,7 +201,7 @@ describe('gallery', () => {
     const { deps, get } = await setup();
     await publish(deps);
     await deps.service.dbCreate(actor, 'demo', 'tasks');
-    await deps.service.dbQuery(actor, 'demo', 'tasks', [{ sql: 'CREATE TABLE t (a INTEGER)' }]);
+    await deps.service.dbQuery(actor, 'demo', 'tasks', [{ sql: 'CREATE TABLE orders_zz (a INTEGER)' }]);
     const real = deps.service.dbQuery;
     vi.spyOn(deps.service, 'dbQuery').mockImplementation((a, p, n, st) =>
       st[0]?.sql.startsWith('SELECT count') ? Promise.reject(new Error('boom')) : real(a, p, n, st));
@@ -213,7 +213,7 @@ describe('gallery', () => {
     const line = log.mock.calls.flat().join(' ');
     expect(line).toContain('demo');
     expect(line).toContain('tasks');
-    expect(line).toContain('t');
+    expect(line).toContain('orders_zz');
     expect(line).not.toContain('SELECT');
     log.mockRestore();
   });
@@ -247,9 +247,16 @@ describe('gallery', () => {
     expect(texts[2]).toContain('&lt;u&gt;t&lt;/u&gt;');
     expect(texts[2]).toContain('&lt;s&gt;c&lt;/s&gt;');
     expect(texts[2]).not.toContain('<u>');
-    await deps.service.dbCreate(actor, 'demo', '<db>').then(async () => {
-      expect(await (await get('/projects/demo')).text()).not.toContain('<db>');
-    }).catch(() => undefined);
+    await deps.meta.createDatabase({
+      id: 'hostile-db', project: 'demo', name: '<db>x</db>', account: 'a@x.com', machine: 'laptop', createdAt: deps.now().toISOString(),
+    });
+    for (const t of texts.slice(0, 2)) {
+      expect(t).toContain('&lt;i&gt;a&lt;/i&gt;@x.com');
+      expect(t).not.toContain('<i>a</i>');
+    }
+    const project = await (await get('/projects/demo')).text();
+    expect(project).toContain('&lt;db&gt;x&lt;/db&gt;');
+    expect(project).not.toContain('<db>');
   });
 
   test('an unknown path returns 404 without a redirect', async () => {
