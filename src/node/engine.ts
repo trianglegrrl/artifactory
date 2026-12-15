@@ -21,12 +21,16 @@ function toBindable(v: unknown): unknown {
   throw new ValidationError('Parameters must be strings, numbers, booleans, null, or bytes.');
 }
 
+const totalChanges = (db: Database.Database): number =>
+  db.prepare('SELECT total_changes()').pluck().get() as number;
+
 function runStatement(db: Database.Database, s: Statement): StatementResult {
   const stmt = db.prepare(s.sql).safeIntegers(true);
   const params = (s.params ?? []).map(toBindable);
   if (!stmt.reader) {
     return { columns: [], rows: [], rowsWritten: stmt.run(...params).changes, truncated: false };
   }
+  const before = totalChanges(db);
   const rows: unknown[][] = [];
   let truncated = false;
   for (const row of stmt.raw(true).iterate(...params) as Iterable<unknown[]>) {
@@ -36,7 +40,8 @@ function runStatement(db: Database.Database, s: Statement): StatementResult {
     }
     rows.push(row.map(toJsonSafe));
   }
-  return { columns: stmt.columns().map((c) => c.name), rows, rowsWritten: 0, truncated };
+  const rowsWritten = totalChanges(db) - before;
+  return { columns: stmt.columns().map((c) => c.name), rows, rowsWritten, truncated };
 }
 
 function assertId(id: string): void {
