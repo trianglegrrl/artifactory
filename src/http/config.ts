@@ -24,18 +24,41 @@ function splitList(value: string | undefined): string[] {
   return (value ?? '').split(',').map((item) => item.trim()).filter((item) => item !== '');
 }
 
-function parseMachines(value: string | undefined): Config['machines'] {
+type Machine = Config['machines'][number];
+
+function parseMachineEntry(entry: string): Machine | undefined {
+  const colon = entry.indexOf(':');
+  if (colon <= 0 || colon === entry.length - 1) return undefined;
+  return { name: entry.slice(0, colon).trim(), secret: entry.slice(colon + 1).trim() };
+}
+
+function checkMachines(machines: Machine[]): string[] {
+  const problems: string[] = [];
+  const names = new Set<string>();
+  const secrets = new Set<string>();
+  for (const { name, secret } of machines) {
+    if (secret.length < MIN_SECRET_LENGTH) {
+      problems.push(`MACHINE_SECRETS secret for machine ${name} must be at least ${MIN_SECRET_LENGTH} characters.`);
+    }
+    if (names.has(name)) problems.push(`MACHINE_SECRETS lists the machine name ${name} more than once.`);
+    if (secrets.has(secret)) problems.push(`MACHINE_SECRETS gives machine ${name} a secret that another machine already uses.`);
+    names.add(name);
+    secrets.add(secret);
+  }
+  return problems;
+}
+
+function parseMachines(value: string | undefined): { machines: Machine[]; problems: string[] } {
   const entries = splitList(value);
   if (entries.length === 0) {
-    throw new Error('MACHINE_SECRETS must list at least one name:secret entry.');
+    return { machines: [], problems: ['MACHINE_SECRETS must list at least one name:secret entry.'] };
   }
-  return entries.map((entry) => {
-    const colon = entry.indexOf(':');
-    if (colon <= 0 || colon === entry.length - 1) {
-      throw new Error('MACHINE_SECRETS entries must look like name:secret.');
-    }
-    return { name: entry.slice(0, colon), secret: entry.slice(colon + 1) };
-  });
+  const parsed = entries.map(parseMachineEntry);
+  if (parsed.some((m) => m === undefined)) {
+    return { machines: [], problems: ['MACHINE_SECRETS entries must look like name:secret.'] };
+  }
+  const machines = parsed as Machine[];
+  return { machines, problems: checkMachines(machines) };
 }
 
 function isLocalhost(url: string): boolean {
@@ -79,13 +102,19 @@ function checkGoogle(env: Env, authMode: Config['authMode']): string[] {
     .map((name) => `${name} is required when AUTH_MODE is google.`);
 }
 
-export function loadConfig(env: Env): Config {
+function trimValues(env: Env): Env {
+  return Object.fromEntries(Object.entries(env).map(([k, v]) => [k, v?.trim()]));
+}
+
+export function loadConfig(rawEnv: Env): Config {
+  const env = trimValues(rawEnv);
   const missing = REQUIRED.filter((name) => !env[name]);
   if (missing.length > 0) {
     throw new Error(`Missing required settings: ${missing.join(', ')}.`);
   }
   const authMode = parseAuthMode(env.AUTH_MODE);
-  const problems = [...checkOrigins(env, authMode), ...checkGoogle(env, authMode)];
+  const { machines, problems: machineProblems } = parseMachines(env.MACHINE_SECRETS);
+  const problems = [...checkOrigins(env, authMode), ...checkGoogle(env, authMode), ...machineProblems];
   if (env.SESSION_SECRET!.length < MIN_SECRET_LENGTH) {
     problems.push(`SESSION_SECRET must be at least ${MIN_SECRET_LENGTH} characters.`);
   }
@@ -102,7 +131,7 @@ export function loadConfig(env: Env): Config {
     allowedEmails: splitList(env.ALLOWED_EMAILS).map((e) => e.toLowerCase()),
     allowedAccounts: splitList(env.ALLOWED_ACCOUNTS).map((e) => e.toLowerCase()),
     sessionSecret: env.SESSION_SECRET!,
-    machines: parseMachines(env.MACHINE_SECRETS),
+    machines,
     cdnAllowlist: cdn.length > 0 ? cdn : DEFAULT_CDN_ALLOWLIST,
   };
 }
