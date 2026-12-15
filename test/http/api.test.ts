@@ -181,3 +181,67 @@ describe('errors and headers', () => {
     }
   });
 });
+
+describe('hardening', () => {
+  test('the desk secret yields machine desk', async () => {
+    const res = await app.request('/api/artifacts', {
+      ...json(publishBody()), headers: headers({ authorization: `Bearer ${DESK_SECRET}`, 'content-type': 'application/json' }),
+    });
+    expect((await body(res)).data.lastAuthor.machine).toBe('desk');
+  });
+  test('content null removes a file through the JSON route', async () => {
+    const files = [{ path: 'index.html', content: 'x' }, { path: 'a.txt', content: 'y' }];
+    const { data } = await body(await app.request('/api/artifacts', json(publishBody({ files }))));
+    const res = await app.request('/api/artifacts', json({
+      project: 'demo', artifact_id: data.id, base_version: 1, files: [{ path: 'a.txt', content: null }],
+    }));
+    expect((await body(res)).data.files.map((f: any) => f.path)).toEqual(['index.html']);
+  });
+  test('HEAD and OPTIONS without a secret get 401', async () => {
+    for (const method of ['HEAD', 'OPTIONS', 'GET']) {
+      expect((await app.request('/api/projects', { method })).status).toBe(401);
+    }
+  });
+  test('an unknown field is a 400 naming the field', async () => {
+    const res = await app.request('/api/artifacts', json(publishBody({ baseVersion: 3 })));
+    expect(res.status).toBe(400);
+    expect((await body(res)).error).toContain('baseVersion');
+  });
+  test('version must be a positive safe integer', async () => {
+    for (const v of ['0', '-1', '1.5', '99999999999999999999']) {
+      expect((await app.request(`/api/artifacts/x?version=${v}`, { headers: headers() })).status).toBe(400);
+    }
+  });
+  test('rejects control characters and long values in hostname and directory headers', async () => {
+    const bad: Record<string, string>[] = [{ 'x-artifactory-hostname': 'h\u0001' }, { 'x-artifactory-hostname': 'h'.repeat(256) },
+      { 'x-artifactory-directory': 'd'.repeat(1025) }, { 'x-artifactory-directory': 'a\u007fb' }];
+    for (const extra of bad) {
+      const res = await app.request('/api/projects', { headers: headers(extra) });
+      expect(res.status).toBe(400);
+    }
+  });
+  test('trims hostname and directory', async () => {
+    await app.request('/api/artifacts', json(publishBody(), { 'x-artifactory-hostname': '  h1  ' }));
+    const list = await body(await app.request('/api/artifacts', { headers: headers() }));
+    const v = await body(await app.request(`/api/artifacts/${list.data[0].id}/versions`, { headers: headers() }));
+    expect(v.data[0].hostname).toBe('h1');
+  });
+  test('an HTTPException keeps its status', async () => {
+    const res = await app.request('/api/artifacts', {
+      method: 'POST', headers: headers({ 'content-type': 'application/json', 'content-length': String(65 * 1024 * 1024) }),
+      body: '{}',
+    });
+    expect(res.status).toBe(413);
+    expect(await body(res)).toEqual({ success: false, data: null, error: expect.any(String) });
+    expect(res.headers.get('x-content-type-options')).toBe('nosniff');
+  });
+  test('a 500 response carries the security headers', async () => {
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    deps.service.projects = async () => { throw new Error('boom'); };
+    const res = await app.request('/api/projects', { headers: headers() });
+    expect(res.status).toBe(500);
+    expect(res.headers.get('x-content-type-options')).toBe('nosniff');
+    expect(res.headers.get('cross-origin-resource-policy')).toBe('same-origin');
+    spy.mockRestore();
+  });
+});

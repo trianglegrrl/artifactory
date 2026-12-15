@@ -1,9 +1,9 @@
 import type { Context, MiddlewareHandler } from 'hono';
 import { ZodError } from 'zod';
-import { AuthError, ConflictError, NotFoundError, ValidationError } from '../core/errors';
-import { ForbiddenError } from './machine-auth';
+import { HTTPException } from 'hono/http-exception';
+import { AuthError, ConflictError, ForbiddenError, NotFoundError, ValidationError } from '../core/errors';
 
-type Status = 200 | 400 | 401 | 403 | 404 | 409 | 500;
+type Status = 200 | 400 | 401 | 403 | 404 | 409 | 413 | 500;
 
 export function ok<T>(c: Context, data: T): Response {
   return c.json({ success: true, data, error: null }, 200);
@@ -15,6 +15,9 @@ export function fail(c: Context, status: Exclude<Status, 200>, error: string): R
 
 function zodMessage(err: ZodError): string {
   const issue = err.issues[0];
+  if (issue?.code === 'unrecognized_keys') {
+    return `Unknown field ${issue.keys.map((k) => `"${[...issue.path, k].join('.')}"`).join(', ')}.`;
+  }
   const field = issue?.path.join('.') || 'body';
   return `Invalid ${field}: ${issue?.message ?? 'invalid value'}.`;
 }
@@ -27,6 +30,10 @@ export function errorResponse(c: Context, err: unknown): Response {
   if (err instanceof AuthError) return fail(c, 401, err.message);
   if (err instanceof NotFoundError) return fail(c, 404, err.message);
   if (err instanceof ConflictError) return fail(c, 409, err.message);
+  if (err instanceof HTTPException) {
+    const status = err.status >= 400 && err.status < 500 ? err.status : 500;
+    return c.json({ success: false, data: null, error: status === 500 ? 'Internal error' : err.message }, status as 400);
+  }
   console.error('Unhandled error:', err);
   return fail(c, 500, 'Internal error');
 }

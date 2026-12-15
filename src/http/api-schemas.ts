@@ -11,7 +11,7 @@ function decodeBase64(path: string, text: string): Uint8Array {
   return Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
 }
 
-const fileSchema = z.object({
+const fileSchema = z.strictObject({
   path: z.string(),
   content: z.string().nullable(),
   encoding: z.enum(['utf8', 'base64']).default('utf8'),
@@ -28,18 +28,18 @@ const metaFields = {
   force: z.boolean().optional(),
 };
 
-export const publishSchema = z.object({ ...metaFields, files: z.array(fileSchema) });
-export const uploadMetaSchema = z.object(metaFields);
-export const editSchema = z.object({
+export const publishSchema = z.strictObject({ ...metaFields, files: z.array(fileSchema) });
+export const uploadMetaSchema = z.strictObject(metaFields);
+export const editSchema = z.strictObject({
   path: z.string(),
-  edits: z.array(z.object({ old_str: z.string(), new_str: z.string() })),
+  edits: z.array(z.strictObject({ old_str: z.string(), new_str: z.string() })),
   base_version: z.number().int(),
   force: z.boolean().optional(),
   label: z.string().optional(),
 });
-export const createDbSchema = z.object({ name: z.string() });
-export const querySchema = z.object({
-  statements: z.array(z.object({ sql: z.string(), params: z.array(z.unknown()).optional() })),
+export const createDbSchema = z.strictObject({ name: z.string() });
+export const querySchema = z.strictObject({
+  statements: z.array(z.strictObject({ sql: z.string(), params: z.array(z.unknown()).optional() })),
 });
 
 type Meta = z.infer<typeof uploadMetaSchema>;

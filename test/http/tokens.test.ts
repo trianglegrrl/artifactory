@@ -34,4 +34,20 @@ describe('tokens', () => {
     expect(await verify(secret, 'session', 'a.b', now)).toBeNull();
     expect(await verify(secret, 'session', '%%%.1.%%%', now)).toBeNull();
   });
+  test('rejects a MAC whose unused padding bits differ', async () => {
+    const token = await sign(secret, 'session', { a: 1 }, 60, now);
+    const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+    const last = token.at(-1)!;
+    const twin = alphabet[alphabet.indexOf(last) ^ 1]!;
+    expect(await verify(secret, 'session', token.slice(0, -1) + twin, now)).toBeNull();
+  });
+  test('rejects an expiry with leading zeros', async () => {
+    const token = await sign(secret, 'session', { a: 1 }, 60, now);
+    expect(await verify(secret, 'session', `0${token}`, now)).toBeNull();
+  });
+  test('rejects characters outside the token alphabet', async () => {
+    const token = await sign(secret, 'session', { a: 1 }, 60, now);
+    expect(await verify(secret, 'session', `${token}=`, now)).toBeNull();
+    expect(await verify(secret, 'session', ` ${token}`, now)).toBeNull();
+  });
 });

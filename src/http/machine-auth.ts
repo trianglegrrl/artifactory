@@ -1,11 +1,6 @@
-import { AuthError } from '../core/errors';
+import { AuthError, ForbiddenError, ValidationError } from '../core/errors';
 import type { Actor } from '../core/types';
 import type { Config } from './config';
-
-/** An authenticated caller whose account the server does not allow. */
-export class ForbiddenError extends AuthError {
-  override name = 'ForbiddenError';
-}
 
 const encoder = new TextEncoder();
 const REJECTED = 'Authentication failed. Send "Authorization: Bearer <machine secret>".';
@@ -37,6 +32,19 @@ export async function machineFor(config: Config, authorization: string | undefin
   return found;
 }
 
+const MAX_HOSTNAME = 255;
+const MAX_DIRECTORY = 1024;
+// eslint-disable-next-line no-control-regex
+const CONTROL_CHARS = /[\u0000-\u001f\u007f-\u009f]/;
+
+function cleanHeader(label: string, value: string | undefined, max: number): string | undefined {
+  const text = value?.trim();
+  if (!text) return undefined;
+  if (text.length > max) throw new ValidationError(`${label} must be at most ${max} characters.`);
+  if (CONTROL_CHARS.test(text)) throw new ValidationError(`${label} must not contain control characters.`);
+  return text;
+}
+
 export function actorFor(
   config: Config, machine: string, account: string | undefined, hostname?: string, directory?: string,
 ): Actor {
@@ -45,5 +53,7 @@ export function actorFor(
   if (!config.allowedAccounts.includes(name)) {
     throw new ForbiddenError('This account is not allowed on this server.');
   }
-  return { account: name, machine, ...(hostname ? { hostname } : {}), ...(directory ? { directory } : {}) };
+  const host = cleanHeader('X-Artifactory-Hostname', hostname, MAX_HOSTNAME);
+  const dir = cleanHeader('X-Artifactory-Directory', directory, MAX_DIRECTORY);
+  return { account: name, machine, ...(host ? { hostname: host } : {}), ...(dir ? { directory: dir } : {}) };
 }

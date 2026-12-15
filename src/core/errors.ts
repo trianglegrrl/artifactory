@@ -13,3 +13,8 @@ export class ValidationError extends Error {
 export class AuthError extends Error {
   override name = 'AuthError';
 }
+
+/** An authenticated caller whose account the server does not allow. */
+export class ForbiddenError extends AuthError {
+  override name = 'ForbiddenError';
+}
