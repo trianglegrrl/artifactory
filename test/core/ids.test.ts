@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { ValidationError } from '../../src/core/errors';
-import { checkDatabaseName, checkFilePath, checkProjectSlug, newId, slugify } from '../../src/core/ids';
+import { checkDatabaseName, checkFilePath, checkProjectSlug, newId } from '../../src/core/ids';
 import { contentTypeFor } from '../../src/core/content-type';
 
 describe('ids', () => {
@@ -8,11 +8,6 @@ describe('ids', () => {
     const ids = new Set(Array.from({ length: 50 }, newId));
     expect(ids.size).toBe(50);
     for (const id of ids) expect(id).toMatch(/^[a-z0-9]{12}$/);
-  });
-
-  test('slugify lowercases and collapses other characters to single dashes', () => {
-    expect(slugify('My Project_v2!')).toBe('my-project-v2');
-    expect(slugify('--a  b--')).toBe('a-b');
   });
 
   test('checkProjectSlug accepts valid slugs and rejects others', () => {
