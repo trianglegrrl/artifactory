@@ -5,7 +5,8 @@ import type { DatabaseEngine, Statement, StatementResult, TableSchema } from '..
 
 const ID_PATTERN = /^[a-z0-9]+$/;
 const META_TABLE = '__artifactory_meta';
-const HIDDEN_TABLE = /^(sqlite_|_cf_|__cf_|__miniflare_|__artifactory_meta$)/;
+const INTERNAL_TABLES: ReadonlySet<string> = new Set([META_TABLE, '__cf_kv', '__miniflare_do_name']);
+const isHidden = (name: string): boolean => INTERNAL_TABLES.has(name) || /^(sqlite_|_cf_)/.test(name);
 
 /** workerd appends the SQLite result code to the message, for example "no such table: t: SQLITE_ERROR". */
 const BAD_INPUT_MESSAGE =
@@ -83,7 +84,7 @@ type ColumnRow = { name: string; type: string; notnull: number; pk: number };
 function readSchema(sql: SqlStorage): TableSchema[] {
   const tables = sql.exec<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name").toArray();
   return tables
-    .filter((t) => !HIDDEN_TABLE.test(t.name))
+    .filter((t) => !isHidden(t.name))
     .map(({ name }) => ({
       name,
       columns: sql.exec<ColumnRow>('SELECT name, type, "notnull", pk FROM pragma_table_info(?) ORDER BY cid', name)

@@ -47,6 +47,18 @@ function runStatement(db: Database.Database, s: Statement): StatementResult {
   return { columns, rows, rowsWritten: totalChanges(db) - before, truncated };
 }
 
+/**
+ * Runs the statements in one transaction. Throws ValidationError and runs nothing further if a statement ends
+ * the transaction; this backs up the SQL guard, since SQLite refuses ATTACH and VACUUM only inside a transaction.
+ */
+export function runBatch(db: Database.Database, statements: Statement[]): StatementResult[] {
+  return db.transaction(() => statements.map((s) => {
+    const result = runStatement(db, s);
+    if (!db.inTransaction) throw new ValidationError('A statement ended the transaction.');
+    return result;
+  }))();
+}
+
 /** True for errors caused by the caller's SQL or parameters, as opposed to I/O or resource failures. */
 function isBadInput(err: unknown): boolean {
   if (err instanceof ValidationError) return false;
@@ -96,7 +108,7 @@ export function openNodeEngine(dir: string): DatabaseEngine {
     },
     async exec(id, statements) {
       checkStatements(statements);
-      return withDb(id, (db) => db.transaction(() => statements.map((s) => runStatement(db, s)))());
+      return withDb(id, (db) => runBatch(db, statements));
     },
     async schema(id) {
       return withDb(id, readSchema);

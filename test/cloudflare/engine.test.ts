@@ -1,4 +1,4 @@
-import { reset, runInDurableObject } from 'cloudflare:test';
+import { reset } from 'cloudflare:test';
 import { env } from 'cloudflare:workers';
 import { describe, expect, test } from 'vitest';
 import { ValidationError } from '../../src/core/errors';
@@ -42,6 +42,20 @@ describe('TCL-variable attacks', () => {
     await reset();
     const e = openDurableEngine(env.SHARED_DB);
     await e.create('d1');
-    await expect(e.exec('d1', [{ sql }])).rejects.toThrow(/Named variables/);
+    await expect(e.exec('d1', [{ sql }])).rejects.toThrow(/Named variables|PRAGMA is unavailable/);
+  });
+});
+
+describe('durable engine schema', () => {
+  test('hides only internal tables, not user tables with similar names', async () => {
+    await reset();
+    const e = openDurableEngine(env.SHARED_DB);
+    await e.create('d1');
+    await e.exec('d1', [
+      { sql: 'CREATE TABLE __cf_mine (n INTEGER)' },
+      { sql: 'CREATE TABLE __miniflare_mine (n INTEGER)' },
+      { sql: 'CREATE TABLE __artifactory_meta_copy (n INTEGER)' },
+    ]);
+    expect((await e.schema('d1')).map((t) => t.name)).toEqual(['__artifactory_meta_copy', '__cf_mine', '__miniflare_mine']);
   });
 });

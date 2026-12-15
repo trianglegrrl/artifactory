@@ -22,8 +22,8 @@ describe('checkStatements', () => {
   test('names the alternatives in the pragma error', () => {
     expect(() => checkStatements([{ sql: "SELECT 'pragma'" }])).toThrow(/schema.*bound parameter/s);
   });
-  test('ignores pragma in comments and bound parameters', () => {
-    ok('SELECT 1 -- pragma'); ok('SELECT 1 /* pragma */');
+  test('rejects pragma anywhere in the text, comments included, but not in bound parameters', () => {
+    bad('SELECT 1 -- pragma'); bad('SELECT 1 /* PRAGMA */');
     expect(() => checkStatements([{ sql: 'SELECT ?', params: ['pragma'] }])).not.toThrow();
   });
   test('rejects malformed statement shapes', () => {
@@ -92,8 +92,39 @@ describe('checkStatements', () => {
   test('accepts positional parameters in expressions', () => {
     ok('SELECT ?'); ok('SELECT ?1'); ok('SELECT ?1, ?2'); ok('SELECT ?+1'); ok('SELECT ?12*?3');
   });
-  test('reads non-ASCII characters as identifier characters, as SQLite does', () => {
-    ok('SELECT é$a FROM t'); ok('SELECT xé$a FROM t');
+  test('rejects non-ASCII and control characters outside quotes and comments', () => {
+    for (const q of ['SELECT é$a FROM t', 'SELECT xé$a FROM t', '\uFEFFSELECT 1', 'SELECT caſe FROM t',
+      'SELECT\f1', 'SELECT\v1', 'SELECT 1\u00A0', 'SELECT\u20281']) bad(q);
+  });
+  test('names the allowed characters in the character error', () => {
+    expect(() => checkStatements([{ sql: '\uFEFFSELECT 1' }])).toThrow(/ASCII/);
+  });
+  test('accepts non-ASCII text inside quotes and comments', () => {
+    ok("SELECT '\uFEFFé'"); ok('SELECT "naïve" FROM t'); ok('SELECT `ü`, [ß] FROM t'); ok('SELECT 1 -- café');
+    ok('SELECT 1 /* ž */'); ok('SELECT\t1\r\n');
+  });
+  test('rejects a NUL character anywhere', () => {
+    bad('SELECT 1\0'); bad("SELECT 'a\0b'"); bad('SELECT 1 -- \0'); bad('SELECT "\0"');
+  });
+  test('rejects the payloads that hid behind a byte order mark or a non-ASCII case fold', () => {
+    for (const q of ['\uFEFFCOMMIT', "\uFEFFATTACH DATABASE '/tmp/victim.sqlite' AS v",
+      'CREATE TRIGGER tr AFTER INSERT ON t BEGIN SELECT 1; \uFEFFEND; CREATE TABLE stacked (n); SELECT 1 AS end',
+      'CREATE TRIGGER tr AFTER INSERT ON t BEGIN SELECT caſe; END; CREATE TABLE stacked (n); SELECT 1 AS end']) bad(q);
+  });
+  test('allows only an allowlisted first word', () => {
+    for (const q of ['EXPLAIN SELECT 1', 'BEGIN', 'COMMIT', 'ROLLBACK', 'SAVEPOINT s', 'RELEASE s', 'END',
+      "ATTACH DATABASE 'x' AS y", 'DETACH y', 'VACUUM', 'ANALYZE', 'REINDEX', 'PRAGMA user_version',
+      '(SELECT 1)', 'x SELECT 1']) bad(q);
+    expect(() => checkStatements([{ sql: 'ANALYZE' }])).toThrow(/SELECT, INSERT, UPDATE, DELETE, REPLACE, WITH, VALUES, CREATE, DROP, ALTER/);
+  });
+  test('accepts each allowlisted first word in a realistic statement', () => {
+    for (const q of [
+      'SELECT 1', 'select * from t where n = ?', 'INSERT INTO t (n) VALUES (1)', 'UPDATE t SET n = 2 WHERE n = 1',
+      'DELETE FROM t WHERE n = 1', 'REPLACE INTO t VALUES (1)', 'WITH x AS (SELECT 1) SELECT * FROM x', 'VALUES (1)',
+      'CREATE TABLE t (n INTEGER)', 'CREATE INDEX t_n ON t (n)', 'CREATE VIEW v AS SELECT n FROM t',
+      'CREATE TRIGGER tr AFTER INSERT ON t BEGIN UPDATE t SET n = CASE WHEN n > 1 THEN 1 END; END',
+      'DROP TABLE t', 'ALTER TABLE t ADD COLUMN c', '/* lead */ -- line\n  SELECT 1',
+    ]) ok(q);
   });
   test('names positional parameters in the variable error', () => {
     expect(() => checkStatements([{ sql: 'SELECT :name' }])).toThrow(/\?/);

@@ -147,6 +147,40 @@ export function describeDatabaseEngine(
       await expect(e.exec('d1', [{ sql: 'SELECT ?1$a(--)', params: ['x'] }])).rejects.toThrow(/Named variables/);
     });
 
+    test('a batch that tries to leave its transaction is rejected and leaves no trace', async () => {
+      await e.create('d1');
+      await e.exec('d1', [{ sql: 'CREATE TABLE t (n INTEGER)' }]);
+      await expect(e.exec('d1', [
+        { sql: 'INSERT INTO t VALUES (1)' },
+        { sql: '\uFEFFCOMMIT' },
+        { sql: "\uFEFFATTACH DATABASE 'other.sqlite' AS v" },
+      ])).rejects.toBeInstanceOf(ValidationError);
+      const [s] = await e.exec('d1', [{ sql: 'SELECT count(*) FROM t' }]);
+      expect(s.rows).toEqual([[0]]);
+    });
+
+    test('a statement stacked after a disguised trigger END is rejected and leaves no trace', async () => {
+      await e.create('d1');
+      await e.exec('d1', [{ sql: 'CREATE TABLE t (n INTEGER)' }]);
+      await expect(e.exec('d1', [{
+        sql: 'CREATE TRIGGER tr AFTER INSERT ON t BEGIN SELECT 1; \uFEFFEND; CREATE TABLE stacked (n); SELECT 1 AS end',
+      }])).rejects.toBeInstanceOf(ValidationError);
+      expect((await e.schema('d1')).map((t) => t.name)).toEqual(['t']);
+      const [s] = await e.exec('d1', [{ sql: "SELECT count(*) FROM sqlite_master WHERE name IN ('tr', 'stacked')" }]);
+      expect(s.rows).toEqual([[0]]);
+    });
+
+    test('binds bytes, booleans, and null and reads them back', async () => {
+      await e.create('d1');
+      const [s] = await e.exec('d1', [{
+        sql: 'SELECT ?, ?, ?, ?', params: [new Uint8Array([1, 0, 255]), true, false, null],
+      }]);
+      const [bytes, yes, no, nothing] = s.rows[0];
+      expect(bytes).toBeInstanceOf(Uint8Array);
+      expect(Array.from(bytes as Uint8Array)).toEqual([1, 0, 255]);
+      expect([yes, no, nothing]).toEqual([1, 0, null]);
+    });
+
     test('a $ inside an identifier is part of the identifier, not a variable', async () => {
       await e.create('d1');
       const [s] = await e.exec('d1', [{ sql: 'SELECT x$a FROM (SELECT 7 AS "x$a")' }]);
