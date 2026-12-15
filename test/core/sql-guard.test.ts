@@ -14,6 +14,23 @@ describe('checkStatements', () => {
   test('rejects RELEASE, VACUUM, and END', () => {
     bad('RELEASE sp'); bad('release savepoint sp'); bad('VACUUM'); bad('vacuum main INTO \'/tmp/x\''); bad('END'); bad('end transaction');
   });
+  test('rejects EXPLAIN and any text containing pragma', () => {
+    for (const q of ['EXPLAIN PRAGMA user_version', 'explain query plan pragma x', 'EXPLAIN /*c*/ PRAGMA x',
+      'EXPLAIN SELECT 1', 'SELECT file FROM pragma_database_list', 'SELECT * FROM "pragma_table_info"(\'t\')',
+      "SELECT 'pragma'", 'SELECT [PrAgMa_index_list]']) bad(q);
+  });
+  test('names the alternatives in the pragma error', () => {
+    expect(() => checkStatements([{ sql: "SELECT 'pragma'" }])).toThrow(/schema.*bound parameter/s);
+  });
+  test('ignores pragma in comments and bound parameters', () => {
+    ok('SELECT 1 -- pragma'); ok('SELECT 1 /* pragma */');
+    expect(() => checkStatements([{ sql: 'SELECT ?', params: ['pragma'] }])).not.toThrow();
+  });
+  test('rejects malformed statement shapes', () => {
+    for (const s of [{ sql: 5 }, { sql: undefined }, { sql: 'SELECT 1', params: 'x' }, { sql: 'SELECT 1', params: {} }, null]) {
+      expect(() => checkStatements([s as never])).toThrow(ValidationError);
+    }
+  });
   test('sees through leading comments and whitespace', () => {
     bad('/* x */ PRAGMA user_version');
     bad('-- x\nATTACH DATABASE x AS y');

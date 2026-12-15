@@ -8,6 +8,8 @@ import type { DatabaseEngine, Statement, StatementResult, TableSchema } from '..
 const ID_PATTERN = /^[a-z0-9]+$/;
 const HIDDEN_TABLE = /^(sqlite_|__cf_|__miniflare_)/;
 
+const BAD_INPUT_CODES = /^SQLITE_(ERROR|CONSTRAINT.*|MISMATCH|RANGE|TOOBIG)$/;
+
 const toJsonSafe = (v: unknown): unknown => {
   if (typeof v === 'bigint') return Number.isSafeInteger(Number(v)) ? Number(v) : v.toString();
   if (Buffer.isBuffer(v)) return new Uint8Array(v);
@@ -27,21 +29,30 @@ const totalChanges = (db: Database.Database): number =>
 function runStatement(db: Database.Database, s: Statement): StatementResult {
   const stmt = db.prepare(s.sql).safeIntegers(true);
   const params = (s.params ?? []).map(toBindable);
-  if (!stmt.reader) {
-    return { columns: [], rows: [], rowsWritten: stmt.run(...params).changes, truncated: false };
-  }
   const before = totalChanges(db);
   const rows: unknown[][] = [];
   let truncated = false;
-  for (const row of stmt.raw(true).iterate(...params) as Iterable<unknown[]>) {
-    if (rows.length === MAX_ROWS) {
-      truncated = true;
-      break;
+  if (stmt.reader) {
+    for (const row of stmt.raw(true).iterate(...params) as Iterable<unknown[]>) {
+      if (rows.length === MAX_ROWS) {
+        truncated = true;
+        break;
+      }
+      rows.push(row.map(toJsonSafe));
     }
-    rows.push(row.map(toJsonSafe));
+  } else {
+    stmt.run(...params);
   }
-  const rowsWritten = totalChanges(db) - before;
-  return { columns: stmt.columns().map((c) => c.name), rows, rowsWritten, truncated };
+  const columns = stmt.reader ? stmt.columns().map((c) => c.name) : [];
+  return { columns, rows, rowsWritten: totalChanges(db) - before, truncated };
+}
+
+/** True for errors caused by the caller's SQL or parameters, as opposed to I/O or resource failures. */
+function isBadInput(err: unknown): boolean {
+  if (err instanceof ValidationError) return false;
+  if (err instanceof TypeError || err instanceof RangeError) return true;
+  const code = (err as { code?: unknown } | null)?.code;
+  return typeof code === 'string' && BAD_INPUT_CODES.test(code);
 }
 
 function assertId(id: string): void {
@@ -62,8 +73,7 @@ export function openNodeEngine(dir: string): DatabaseEngine {
     try {
       return fn(db);
     } catch (err) {
-      if (err instanceof ValidationError) throw err;
-      throw new ValidationError(err instanceof Error ? err.message : String(err));
+      throw isBadInput(err) ? new ValidationError((err as Error).message) : err;
     } finally {
       db.close();
     }

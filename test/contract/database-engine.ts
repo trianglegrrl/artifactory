@@ -35,6 +35,24 @@ export function describeDatabaseEngine(name: string, make: () => Promise<Databas
       expect(sel.rowsWritten).toBe(0);
     });
 
+    test('rowsWritten is at least the rows changed and 0 when none change', async () => {
+      await e.create('d1');
+      await e.exec('d1', [{ sql: 'CREATE TABLE t (n INTEGER)' }]);
+      const [ins, none, del] = await e.exec('d1', [
+        { sql: 'INSERT INTO t VALUES (1), (2), (3)' },
+        { sql: 'UPDATE t SET n = 0 WHERE n = 99' },
+        { sql: 'DELETE FROM t WHERE n > 1' },
+      ]);
+      expect(ins.rowsWritten).toBeGreaterThanOrEqual(3);
+      expect(none.rowsWritten).toBe(0);
+      expect(del.rowsWritten).toBeGreaterThanOrEqual(2);
+    });
+
+    test('PRAGMA table-valued functions are rejected', async () => {
+      await e.create('d1');
+      await expect(e.exec('d1', [{ sql: 'SELECT * FROM pragma_database_list' }])).rejects.toBeInstanceOf(ValidationError);
+    });
+
     test('create on an existing id throws ConflictError', async () => {
       await e.create('d1');
       await expect(e.create('d1')).rejects.toBeInstanceOf(ConflictError);
