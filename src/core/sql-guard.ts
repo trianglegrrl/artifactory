@@ -158,6 +158,11 @@ function checkStatement(statement: Statement): void {
   checkSingleStatement(tokens);
 }
 
+/** The statement's first word, ASCII-uppercased; comments and whitespace cannot hide it. Assumes the statement passed checkStatements. */
+export function firstWord(sql: string): string {
+  return wordAt(tokenize(sql), 0) ?? '';
+}
+
 /** Throws ValidationError unless every statement is one plain statement that stays inside its transaction and database. */
 export function checkStatements(statements: Statement[]): void {
   if (statements.length === 0) throw new ValidationError('Send at least one statement.');
