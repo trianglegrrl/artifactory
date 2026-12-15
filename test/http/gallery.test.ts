@@ -218,6 +218,23 @@ describe('gallery', () => {
     log.mockRestore();
   });
 
+  test('a table name with a line break stays on one log line, JSON-quoted', async () => {
+    const { deps, get } = await setup();
+    await publish(deps);
+    await deps.service.dbCreate(actor, 'demo', 'tasks');
+    const table = 'a\nFORGED line';
+    await deps.service.dbQuery(actor, 'demo', 'tasks', [{ sql: `CREATE TABLE "${table}" (a INTEGER)` }]);
+    const real = deps.service.dbQuery;
+    vi.spyOn(deps.service, 'dbQuery').mockImplementation((a, p, n, st) =>
+      st[0]?.sql.startsWith('SELECT count') ? Promise.reject(new Error('boom')) : real(a, p, n, st));
+    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    await get('/projects/demo/databases/tasks');
+    const line = log.mock.calls.flat().join(' ');
+    expect(line).not.toContain('\n');
+    expect(line).toContain(JSON.stringify(table));
+    log.mockRestore();
+  });
+
   test('a database whose schema fails shows a dash instead of failing the project page', async () => {
     const { deps, get } = await setup();
     await publish(deps);
