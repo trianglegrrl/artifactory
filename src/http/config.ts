@@ -20,6 +20,10 @@ export class ConfigError extends Error {
 
 const REQUIRED = ['BASE_URL', 'CONTENT_URL', 'ALLOWED_EMAILS', 'ALLOWED_ACCOUNTS', 'SESSION_SECRET', 'MACHINE_SECRETS'];
 const MIN_SECRET_LENGTH = 32;
+/** Words from example files; a secret containing one was copied, not generated. */
+const PLACEHOLDER_WORDS = ['change-me', 'example'];
+/** A host name, optionally with a leading `*.` wildcard; nothing that could add a CSP token. */
+const CDN_HOST = /^(\*\.)?[a-z0-9-]+(\.[a-z0-9-]+)*$/i;
 const DEFAULT_CDN_ALLOWLIST = [
   'cdn.jsdelivr.net', 'unpkg.com', 'cdnjs.cloudflare.com',
   'esm.sh', 'fonts.googleapis.com', 'fonts.gstatic.com',
@@ -37,6 +41,11 @@ function parseMachineEntry(entry: string): Machine | undefined {
   return { name: entry.slice(0, colon).trim(), secret: entry.slice(colon + 1).trim() };
 }
 
+function hasPlaceholder(secret: string): boolean {
+  const lower = secret.toLowerCase();
+  return PLACEHOLDER_WORDS.some((word) => lower.includes(word));
+}
+
 /** Entries are identified by 1-based position so no parsed text (which may be a secret) reaches a message. */
 function checkMachines(machines: Machine[]): string[] {
   const problems: string[] = [];
@@ -47,6 +56,7 @@ function checkMachines(machines: Machine[]): string[] {
     if (secret.length < MIN_SECRET_LENGTH) {
       problems.push(`${entry} has a secret shorter than ${MIN_SECRET_LENGTH} characters.`);
     }
+    if (hasPlaceholder(secret)) problems.push(`${entry} has a secret containing a placeholder word.`);
     const sameName = names.get(name);
     if (sameName !== undefined) problems.push(`${entry} repeats the machine name of entry ${sameName}.`);
     const sameSecret = secrets.get(secret);
@@ -72,9 +82,8 @@ function parseMachines(value: string | undefined): { machines: Machine[]; proble
   return { machines, problems: checkMachines(machines) };
 }
 
-function isLocalhost(url: string): boolean {
-  const { hostname } = new URL(url);
-  return hostname === 'localhost' || hostname === '127.0.0.1';
+function isLocalhost(url: URL): boolean {
+  return url.hostname === 'localhost' || url.hostname === '127.0.0.1';
 }
 
 function parseUrl(name: string, value: string): URL {
@@ -85,6 +94,20 @@ function parseUrl(name: string, value: string): URL {
   }
 }
 
+/** Problems that make a URL more than an origin, or an origin browsers would not keep Secure cookies for. */
+function originProblems(name: string, url: URL): string[] {
+  const problems: string[] = [];
+  if (url.pathname !== '/' || url.search !== '' || url.hash !== '' || url.username !== '' || url.password !== '') {
+    problems.push(`${name} must be an origin only: no path, query, fragment, or credentials.`);
+  }
+  if (url.protocol === 'http:' && !isLocalhost(url)) {
+    problems.push(`${name} must use https unless its host is localhost or 127.0.0.1.`);
+  } else if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+    problems.push(`${name} must use https.`);
+  }
+  return problems;
+}
+
 function parseAuthMode(value: string | undefined): Config['authMode'] {
   const mode = value?.trim() || 'google';
   if (mode !== 'google' && mode !== 'mock') {
@@ -93,17 +116,32 @@ function parseAuthMode(value: string | undefined): Config['authMode'] {
   return mode;
 }
 
-function checkOrigins(env: Env, authMode: Config['authMode']): string[] {
-  const problems: string[] = [];
-  const base = parseUrl('BASE_URL', env.BASE_URL!);
-  const content = parseUrl('CONTENT_URL', env.CONTENT_URL!);
+function checkOrigins(base: URL, content: URL, authMode: Config['authMode']): string[] {
+  const problems = [...originProblems('BASE_URL', base), ...originProblems('CONTENT_URL', content)];
   if (base.origin === content.origin) {
     problems.push('BASE_URL and CONTENT_URL must differ in origin.');
   }
-  if (authMode === 'mock' && !isLocalhost(env.BASE_URL!)) {
+  if (authMode === 'mock' && !isLocalhost(base)) {
     problems.push('AUTH_MODE mock works only when BASE_URL is localhost or 127.0.0.1.');
   }
   return problems;
+}
+
+function checkSessionSecret(secret: string): string[] {
+  const problems: string[] = [];
+  if (secret.length < MIN_SECRET_LENGTH) {
+    problems.push(`SESSION_SECRET must be at least ${MIN_SECRET_LENGTH} characters.`);
+  }
+  if (hasPlaceholder(secret)) problems.push('SESSION_SECRET contains a placeholder word; generate a random value.');
+  return problems;
+}
+
+/** Entries are identified by position: a rejected entry may hold anything, so it never reaches a message. */
+function parseCdnAllowlist(value: string | undefined): { hosts: string[]; problems: string[] } {
+  const hosts = splitList(value);
+  const problems = hosts.flatMap((host, i) => (CDN_HOST.test(host)
+    ? [] : [`CDN_ALLOWLIST entry ${i + 1} must be a host name, optionally starting with *.`]));
+  return { hosts: hosts.length > 0 ? hosts : DEFAULT_CDN_ALLOWLIST, problems };
 }
 
 function checkGoogle(env: Env, authMode: Config['authMode']): string[] {
@@ -124,18 +162,20 @@ export function loadConfig(rawEnv: Env): Config {
     throw new ConfigError(`Missing required settings: ${missing.join(', ')}.`);
   }
   const authMode = parseAuthMode(env.AUTH_MODE);
+  const base = parseUrl('BASE_URL', env.BASE_URL!);
+  const content = parseUrl('CONTENT_URL', env.CONTENT_URL!);
   const { machines, problems: machineProblems } = parseMachines(env.MACHINE_SECRETS);
-  const problems = [...checkOrigins(env, authMode), ...checkGoogle(env, authMode), ...machineProblems];
-  if (env.SESSION_SECRET!.length < MIN_SECRET_LENGTH) {
-    problems.push(`SESSION_SECRET must be at least ${MIN_SECRET_LENGTH} characters.`);
-  }
+  const cdn = parseCdnAllowlist(env.CDN_ALLOWLIST);
+  const problems = [
+    ...checkOrigins(base, content, authMode), ...checkGoogle(env, authMode), ...machineProblems,
+    ...checkSessionSecret(env.SESSION_SECRET!), ...cdn.problems,
+  ];
   if (problems.length > 0) {
     throw new ConfigError(problems.join(' '));
   }
-  const cdn = splitList(env.CDN_ALLOWLIST);
   return {
-    baseUrl: env.BASE_URL!,
-    contentUrl: env.CONTENT_URL!,
+    baseUrl: base.origin,
+    contentUrl: content.origin,
     authMode,
     googleClientId: env.GOOGLE_CLIENT_ID,
     googleClientSecret: env.GOOGLE_CLIENT_SECRET,
@@ -143,6 +183,6 @@ export function loadConfig(rawEnv: Env): Config {
     allowedAccounts: splitList(env.ALLOWED_ACCOUNTS).map((e) => e.toLowerCase()),
     sessionSecret: env.SESSION_SECRET!,
     machines,
-    cdnAllowlist: cdn.length > 0 ? cdn : DEFAULT_CDN_ALLOWLIST,
+    cdnAllowlist: cdn.hosts,
   };
 }
