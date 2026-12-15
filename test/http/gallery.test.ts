@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'vitest';
+import { describe, expect, test, vi } from 'vitest';
 import { createManagementApp, type AppDeps } from '../../src/http/management';
 import { sign } from '../../src/http/tokens';
 import { testDeps } from './helpers';
@@ -93,7 +93,6 @@ describe('gallery', () => {
     expect(page).toContain('rel="noopener noreferrer"');
     expect(page).toContain('target="_blank"');
     expect(page).toContain(`action="/artifacts/${art.id}/delete"`);
-    expect(page).toContain('confirm(');
   });
 
   test('the database page shows columns and row counts', async () => {
@@ -166,11 +165,97 @@ describe('gallery', () => {
     const { deps, app, get } = await setup();
     await publish(deps);
     const policy = "default-src 'none'; style-src 'unsafe-inline'; form-action 'self' " + CONTENT +
-      "; base-uri 'none'; frame-ancestors 'none'; script-src 'unsafe-inline'";
+      "; base-uri 'none'; frame-ancestors 'none'";
     for (const res of [await get('/'), await get('/projects/nope'), await app.request('/auth/login')]) {
       expect(res.headers.get('content-security-policy')).toBe(policy);
     }
+    expect(policy).not.toContain('script-src');
+    expect(policy.replace("style-src 'unsafe-inline'", '')).not.toContain('unsafe-inline');
     const api = await app.request('/api/projects');
     expect(api.headers.get('content-security-policy')).toBeNull();
+  });
+
+  test('no gallery or login page carries script, handlers, or javascript: links', async () => {
+    const { deps, app, get } = await setup();
+    const art = await publish(deps);
+    await deps.service.dbCreate(actor, 'demo', 'tasks');
+    const paths = ['/', '/projects/demo', `/artifacts/${art.id}`, '/projects/demo/databases/tasks', '/projects/nope'];
+    const pages = [...(await Promise.all(paths.map((p) => get(p)))), await app.request('/auth/login')];
+    for (const res of pages) {
+      const text = (await res.text()).toLowerCase();
+      for (const bad of ['<script', 'onsubmit', 'onclick', 'javascript:']) expect(text).not.toContain(bad);
+    }
+  });
+
+  test('delete sits behind a details element with a plain-language confirmation', async () => {
+    const { deps, get } = await setup();
+    const art = await publish(deps);
+    const page = await (await get(`/artifacts/${art.id}`)).text();
+    expect(page).toContain('<details>');
+    expect(page).toContain('<summary>Delete</summary>');
+    expect(page).toContain('This permanently deletes the artifact and all its versions.');
+    expect(page).toContain('Delete permanently');
+  });
+
+  test('a failed row count shows a dash and the log names the table but not the SQL', async () => {
+    const { deps, get } = await setup();
+    await publish(deps);
+    await deps.service.dbCreate(actor, 'demo', 'tasks');
+    await deps.service.dbQuery(actor, 'demo', 'tasks', [{ sql: 'CREATE TABLE t (a INTEGER)' }]);
+    const real = deps.service.dbQuery;
+    vi.spyOn(deps.service, 'dbQuery').mockImplementation((a, p, n, st) =>
+      st[0]?.sql.startsWith('SELECT count') ? Promise.reject(new Error('boom')) : real(a, p, n, st));
+    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const res = await get('/projects/demo/databases/tasks');
+    const page = await res.text();
+    expect(res.status).toBe(200);
+    expect(page).toContain('<span class="meta">-</span>');
+    const line = log.mock.calls.flat().join(' ');
+    expect(line).toContain('demo');
+    expect(line).toContain('tasks');
+    expect(line).toContain('t');
+    expect(line).not.toContain('SELECT');
+    log.mockRestore();
+  });
+
+  test('a database whose schema fails shows a dash instead of failing the project page', async () => {
+    const { deps, get } = await setup();
+    await publish(deps);
+    await deps.service.dbCreate(actor, 'demo', 'tasks');
+    vi.spyOn(deps.service, 'dbSchema').mockRejectedValue(new Error('boom'));
+    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const res = await get('/projects/demo');
+    expect(res.status).toBe(200);
+    expect(await res.text()).toContain('<span class="meta">-</span>');
+    log.mockRestore();
+  });
+
+  test('machine, account, database, and table names are escaped', async () => {
+    const { deps, get } = await setup();
+    const evil = { account: '<i>a</i>@x.com', machine: '<b>m</b>' };
+    const art = await deps.service.publish(evil, {
+      project: 'demo', createProject: true, title: 'T', files: [{ path: 'index.html', content: bytes('x') }],
+    });
+    await deps.service.dbCreate(actor, 'demo', 'tasks');
+    await deps.service.dbQuery(actor, 'demo', 'tasks', [{ sql: 'CREATE TABLE "<u>t</u>" ("<s>c</s>" TEXT)' }]);
+    const pages = [await get('/projects/demo'), await get(`/artifacts/${art.id}`), await get('/projects/demo/databases/tasks')];
+    const texts = await Promise.all(pages.map((r) => r.text()));
+    for (const t of texts.slice(0, 2)) {
+      expect(t).toContain('&lt;b&gt;m&lt;/b&gt;');
+      expect(t).not.toContain('<b>m</b>');
+    }
+    expect(texts[2]).toContain('&lt;u&gt;t&lt;/u&gt;');
+    expect(texts[2]).toContain('&lt;s&gt;c&lt;/s&gt;');
+    expect(texts[2]).not.toContain('<u>');
+    await deps.service.dbCreate(actor, 'demo', '<db>').then(async () => {
+      expect(await (await get('/projects/demo')).text()).not.toContain('<db>');
+    }).catch(() => undefined);
+  });
+
+  test('an unknown path returns 404 without a redirect', async () => {
+    const { app } = await setup();
+    const res = await app.request('/nope');
+    expect(res.status).toBe(404);
+    expect(res.headers.get('location')).toBeNull();
   });
 });

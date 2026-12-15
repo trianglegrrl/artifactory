@@ -23,5 +23,8 @@ button,a.button{font:inherit;font-size:14px;padding:4px 12px;border:1px solid va
 button.danger{color:var(--danger);border-color:var(--danger)}
 table{border-collapse:collapse;width:100%;margin:4px 0 16px}
 th,td{text-align:left;padding:4px 12px 4px 0;border-bottom:1px solid var(--line);font-size:14px}
+.actions details{position:relative}
+.actions summary{cursor:pointer;font-size:14px;color:var(--danger)}
+.actions details[open]{padding:8px;border:1px solid var(--line);border-radius:6px}
 .empty{color:var(--muted)}
 `;
