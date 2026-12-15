@@ -182,7 +182,7 @@ Every tool takes `account`. Tools that write also take `hostname` and `directory
 | `artifact_publish` | Creates an artifact, or publishes a new version of one. Takes project, title, description, label, and `files`: a list of `{ path, content, encoding }` with `utf8` or `base64` encoding. A `null` content removes a file. |
 | `artifact_edit` | Applies `{ old_str, new_str }` edits to one file and publishes the result. Each `old_str` must occur exactly once; otherwise nothing is published. |
 | `artifact_read` | Returns an artifact's metadata, file list, and the text of requested files. |
-| `artifact_list` | Lists artifacts, filtered by project. |
+| `artifact_list` | Lists artifacts a page at a time, filtered by project, words in the title or description, last author, and update time. |
 | `artifact_versions` | Lists an artifact's versions with account, machine, label, and time. |
 | `artifact_delete` | Deletes an artifact permanently. |
 | `project_list` | Lists projects. |
@@ -201,7 +201,7 @@ MCP passes file contents inline, which suits text. For large or binary files, th
 Server-rendered Hono JSX with one small stylesheet and no client framework.
 
 ```
-Artifactory                                     alaina@…  Log out
+Artifactory  All artifacts                      alaina@…  Log out
 ------------------------------------------------------------------
 Projects
   symbiotico        12 artifacts   2 databases   updated 2h ago
@@ -218,6 +218,8 @@ Pipeline dashboard                          [Open]  [Delete]
   v7  "after review"   work-laptop / account-2   2h ago   [Open]
   v6                   desktop / account-1       1d ago   [Open]
 ```
+
+**All artifacts** (`/artifacts`) lists the artifacts of every project. It and each project page show 50 artifacts at a time, most recently updated first, above a "Next page" link. Both have a plain GET form that filters by words, last author, and update dates; the all-artifacts page also filters by project. The filters live in the query string, so a filtered list can be bookmarked.
 
 A database page shows its schema and row counts. Delete is the only write the UI offers.
 

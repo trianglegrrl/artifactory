@@ -67,7 +67,7 @@ artifact_edit {
 
 **On a conflict error,** someone else published since your base version. Call `artifact_read` with `paths: ["index.html"]` (and any other files you changed), merge your changes into the current text, and publish again with the new `base_version`. Never pass `force: true` unless the user tells you to discard the other version.
 
-Other tools: `artifact_list` (pass `project` to narrow it; it leaves out file lists, so use `artifact_read` for those), `artifact_versions` (who published each version, from where, and when), and `artifact_delete` (only when the user asks to remove an artifact).
+Other tools: `artifact_list` (narrow it with `project`, `q` for words in the title or description, `author`, `updated_since`, and `updated_before`; it returns `{ artifacts, nextCursor }`, so pass `nextCursor` as `cursor` for the next page; it leaves out file lists, so use `artifact_read` for those), `artifact_versions` (who published each version, from where, and when), and `artifact_delete` (only when the user asks to remove an artifact).
 
 ## Large or binary files: upload with curl
 

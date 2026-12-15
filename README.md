@@ -209,7 +209,7 @@ This section lists the MCP tools and points to the skills that teach agents to u
 | `artifact_publish` | Create an artifact, or publish a new version of one, from a list of files. Pass `artifact_id` and `base_version` to update. |
 | `artifact_edit` | Replace exact text in one file and publish the result as a new version. |
 | `artifact_read` | Read an artifact's metadata, URL, file list, and the text of the files you name. |
-| `artifact_list` | List artifacts with their URLs, current versions, and last authors, optionally for one project. It leaves out file lists; `artifact_read` returns them. |
+| `artifact_list` | List or search artifacts, most recently updated first, with their URLs, current versions, and last authors. It leaves out file lists; `artifact_read` returns them. |
 | `artifact_versions` | List every version with its account, machine, label, and time. |
 | `artifact_delete` | Delete an artifact and all its versions. |
 | `project_list` | List projects. |
@@ -218,6 +218,17 @@ This section lists the MCP tools and points to the skills that teach agents to u
 | `database_drop` | Delete a database and its data. |
 | `database_query` | Run a list of SQL statements in order, in one transaction. |
 | `database_schema` | Show a database's tables, columns, and indexes. |
+
+`artifact_list` and `GET /api/artifacts` take the same optional filters, and an artifact must meet all of them:
+
+- `project`: a project slug.
+- `q`: up to 10 words and 200 characters. Each word must appear in the title or description. Letter case is ignored for ASCII letters only.
+- `author`: the account that published the current version.
+- `updated_since` (inclusive) and `updated_before` (exclusive): a date, read as midnight UTC, or an ISO 8601 time with a zone.
+- `limit`: artifacts per page, 1 to 200; the default is 50.
+- `cursor`: the `nextCursor` of the previous page.
+
+Both return `{ artifacts, nextCursor }`, which REST wraps in its usual `data` field. `nextCursor` is `null` on the last page. An artifact that is updated while you page moves to the front, so later pages leave it out. The REST route refuses an unknown or empty filter with a 400, except that an empty `q` matches everything. In the gallery, **All artifacts** (`/artifacts`) lists every project, and it and each project page have the same filters.
 
 An update that names a stale `base_version` fails with a conflict that names the current version and its author; the agent reads, merges, and publishes again. Files are limited to 10 MB each and 50 MB per publish. A title is limited to 200 characters, a description to 2,000, and a label to 100. A file cannot be named `v` or sit under `v/`, because the version route `/a/<id>/v/<n>/` would shadow it. For large or binary files, the skill uses the REST upload at `/api/artifacts/upload`.
 

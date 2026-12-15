@@ -25,6 +25,25 @@ export type Author = { account: string; machine: string };
 /** An artifact with the author of its current version, as list views show it. */
 export type ArtifactListing = Artifact & { lastAuthor: Author };
 
+/** A place in the artifact list, which is ordered by updatedAt, then id, both descending. */
+export type ListPosition = { updatedAt: string; id: string };
+
+/** Conditions an artifact must all meet to be listed. */
+export type ArtifactFilter = {
+  project?: string;
+  /** Each word must appear in the title or description; ASCII letter case is ignored. */
+  words?: string[];
+  /** Account that published the current version; ASCII letter case is ignored. */
+  author?: string;
+  /** Inclusive. */
+  updatedSince?: string;
+  /** Exclusive. */
+  updatedBefore?: string;
+  /** Lists only artifacts that come after this position. */
+  after?: ListPosition;
+  limit: number;
+};
+
 export type Version = {
   artifactId: string;
   number: number;
@@ -69,8 +88,8 @@ export interface MetadataStore {
   listProjects(): Promise<ProjectSummary[]>;
   createProject(p: Project): Promise<void>;
   getArtifact(id: string): Promise<Artifact | null>;
-  /** Newest first, with the author of each current version, in one query; returns at most 1,000 rows. */
-  listArtifacts(project?: string): Promise<ArtifactListing[]>;
+  /** Most recently updated first, with the author of each current version, in one query; returns at most 1,000 rows. */
+  listArtifacts(filter: ArtifactFilter): Promise<ArtifactListing[]>;
   /**
    * Writes the artifact row (insert or update), the version, and its files atomically.
    * Throws ConflictError when version.number already exists for the artifact.

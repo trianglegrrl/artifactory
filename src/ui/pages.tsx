@@ -1,5 +1,6 @@
-import type { ArtifactSummary, ArtifactView } from '../core/service';
+import type { ArtifactList as ListResult, ArtifactView } from '../core/service';
 import type { DatabaseRecord, ProjectSummary, TableSchema, Version } from '../core/types';
+import { ArtifactList, type ListQuery } from './artifact-list';
 import { Layout } from './layout';
 import { relativeTime } from './time';
 
@@ -36,27 +37,25 @@ export function ProjectListPage({ viewer, projects }: { viewer: Viewer; projects
   );
 }
 
-type ProjectProps = {
-  viewer: Viewer; slug: string; artifacts: ArtifactSummary[]; databases: { record: DatabaseRecord; tables: number | null }[];
-};
+type ListProps = { viewer: Viewer; query: ListQuery; list: ListResult & { error?: string } };
 
-export function ProjectPage({ viewer, slug, artifacts, databases }: ProjectProps) {
+export function AllArtifactsPage({ viewer, query, list, projects }: ListProps & { projects: string[] }) {
+  return (
+    <Layout title="All artifacts" email={viewer.email}>
+      <h1>All artifacts</h1>
+      <ArtifactList path="/artifacts" query={query} now={viewer.now} projects={projects} {...list} />
+    </Layout>
+  );
+}
+
+type ProjectProps = ListProps & { slug: string; databases: { record: DatabaseRecord; tables: number | null }[] };
+
+export function ProjectPage({ viewer, slug, query, list, databases }: ProjectProps) {
   return (
     <Layout title={slug} email={viewer.email}>
       <h1>{slug}</h1>
       <h2>Artifacts</h2>
-      {artifacts.length === 0 ? <p class="empty">No artifacts yet.</p> : (
-        <ul class="rows">
-          {artifacts.map((a) => (
-            <li>
-              <span class="main"><a href={`/artifacts/${encodeURIComponent(a.id)}`}>{a.title}</a></span>
-              <span class="meta">v{a.currentVersion}</span>
-              <span class="meta">{a.lastAuthor.machine} / {a.lastAuthor.account}</span>
-              <span class="meta"><Ago iso={a.updatedAt} now={viewer.now} /></span>
-            </li>
-          ))}
-        </ul>
-      )}
+      <ArtifactList path={`/projects/${encodeURIComponent(slug)}`} query={query} now={viewer.now} {...list} />
       <h2>Databases</h2>
       {databases.length === 0 ? <p class="empty">No databases yet.</p> : (
         <ul class="rows">

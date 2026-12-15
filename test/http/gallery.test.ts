@@ -27,14 +27,14 @@ describe('gallery', () => {
   test('every gallery route redirects to login without a session', async () => {
     const { deps, app } = await setup();
     const art = await publish(deps);
-    for (const path of ['/', '/projects/demo', `/artifacts/${art.id}`, '/projects/demo/databases/tasks']) {
+    for (const path of ['/', '/artifacts', '/artifacts?q=a&author=b', '/projects/demo', `/artifacts/${art.id}`, '/projects/demo/databases/tasks']) {
       const res = await app.request(path);
       expect(res.status).toBe(302);
       expect(res.headers.get('location')).toBe(`/auth/login?return=${encodeURIComponent(path)}`);
     }
     const del = await app.request(`/artifacts/${art.id}/delete`, { method: 'POST', headers: { origin: BASE } });
     expect(del.status).toBe(401);
-    expect(await deps.service.list('demo')).toHaveLength(1);
+    expect((await deps.service.list({ project: 'demo' })).artifacts).toHaveLength(1);
   });
 
   test('the project list shows counts, the viewer, and a logout form', async () => {
@@ -128,11 +128,11 @@ describe('gallery', () => {
     expect((await get(url)).status).toBe(404);
     expect((await post(url, 'http://evil.example')).status).toBe(403);
     expect((await post(url, null)).status).toBe(403);
-    expect(await deps.service.list('demo')).toHaveLength(1);
+    expect((await deps.service.list({ project: 'demo' })).artifacts).toHaveLength(1);
     const res = await post(url);
     expect(res.status).toBe(303);
     expect(res.headers.get('location')).toBe('/projects/demo');
-    expect(await deps.service.list('demo')).toHaveLength(0);
+    expect((await deps.service.list({ project: 'demo' })).artifacts).toHaveLength(0);
     const audit = (await deps.meta.listAudit(10)).find((e) => e.action === 'artifact.delete');
     expect(audit).toMatchObject({ account: 'a@x.com', machine: 'browser', target: art.id });
   });
@@ -179,7 +179,7 @@ describe('gallery', () => {
     const { deps, app, get } = await setup();
     const art = await publish(deps);
     await deps.service.dbCreate(actor, 'demo', 'tasks');
-    const paths = ['/', '/projects/demo', `/artifacts/${art.id}`, '/projects/demo/databases/tasks', '/projects/nope'];
+    const paths = ['/', '/artifacts?q=x', '/projects/demo', `/artifacts/${art.id}`, '/projects/demo/databases/tasks', '/projects/nope'];
     const pages = [...(await Promise.all(paths.map((p) => get(p)))), await app.request('/auth/login')];
     for (const res of pages) {
       const text = (await res.text()).toLowerCase();
@@ -274,6 +274,89 @@ describe('gallery', () => {
     const project = await (await get('/projects/demo')).text();
     expect(project).toContain('&lt;db&gt;x&lt;/db&gt;');
     expect(project).not.toContain('<db>');
+  });
+
+  test('the all-artifacts page lists every project and is linked from the header', async () => {
+    const { deps, get } = await setup();
+    await publish(deps);
+    await publish(deps, { project: 'other', title: 'Roadmap' });
+    const page = await (await get('/artifacts')).text();
+    expect(page).toContain('Pipeline');
+    expect(page).toContain('Roadmap');
+    expect(page).toContain('href="/projects/demo"');
+    expect(page).toContain('href="/projects/other"');
+    expect(await (await get('/')).text()).toContain('href="/artifacts"');
+  });
+
+  test('both lists filter from the query string and keep the values in the form', async () => {
+    const { deps, get } = await setup();
+    await publish(deps);
+    await publish(deps, { title: 'Roadmap' });
+    for (const path of ['/artifacts', '/projects/demo']) {
+      const page = await (await get(`${path}?q=road&author=&updated_since=2026-01-01&updated_before=`)).text();
+      expect(page).toContain('Roadmap');
+      expect(page).not.toContain('Pipeline');
+      expect(page).toContain('value="road"');
+      expect(page).toContain('value="2026-01-01"');
+      expect(await (await get(`${path}?q=zzz`)).text()).toContain('No artifacts match these filters.');
+    }
+  });
+
+  test('the form shows the active project and the date of an active time', async () => {
+    const { deps, get } = await setup();
+    await publish(deps);
+    await publish(deps, { project: 'other', title: 'Roadmap' });
+    const chosen = await (await get('/artifacts?project=other')).text();
+    expect(chosen).toContain('Roadmap');
+    expect(chosen).not.toContain('Pipeline');
+    expect(chosen).toMatch(/<option value="other" selected/);
+    const unknown = await (await get('/artifacts?project=nope')).text();
+    expect(unknown).not.toContain('Roadmap');
+    expect(unknown).toMatch(/<option value="nope" selected/);
+    expect(await (await get('/artifacts?updated_since=2026-01-01T09:00:00Z')).text()).toContain('value="2026-01-01"');
+  });
+
+  test('a project page ignores a project filter in the query string', async () => {
+    const { deps, get } = await setup();
+    await publish(deps);
+    await publish(deps, { project: 'other', title: 'Roadmap' });
+    const page = await (await get('/projects/demo?project=other')).text();
+    expect(page).toContain('Pipeline');
+    expect(page).not.toContain('Roadmap');
+  });
+
+  test('a long list links to the next page and keeps its filters', async () => {
+    const { deps, get } = await setup();
+    for (let i = 0; i < 51; i++) await publish(deps, { title: `Item & ${i}.` });
+    for (const path of ['/artifacts', '/projects/demo']) {
+      const page = await (await get(`${path}?q=item+%26`)).text();
+      expect(page.match(/Item &amp; \d+\./g)).toHaveLength(50);
+      const next = /href="([^"]+)"[^>]*>Next page</.exec(page)?.[1]?.replaceAll('&amp;', '&');
+      expect(next).toContain(`${path}?q=item+%26&cursor=`);
+      const last = await (await get(next!)).text();
+      expect(last.match(/Item &amp; \d+\./g)).toHaveLength(1);
+      expect(last).not.toContain('Next page');
+      expect(last).toContain('First page');
+    }
+  });
+
+  test('an invalid filter gets a 400 page that says what is wrong', async () => {
+    const { deps, get } = await setup();
+    await publish(deps);
+    for (const path of ['/artifacts', '/projects/demo']) {
+      for (const query of ['cursor=nope', 'updated_since=yesterday', `q=${'x'.repeat(201)}`]) {
+        const res = await get(`${path}?${query}`);
+        expect(res.status).toBe(400);
+        expect(res.headers.get('content-type')).toContain('text/html');
+        expect(await res.text()).toContain('role="alert"');
+      }
+    }
+  });
+
+  test('filter values are escaped', async () => {
+    const { get } = await setup();
+    const page = await (await get(`/artifacts?q=${encodeURIComponent('"><script>x</script>')}`)).text();
+    expect(page).not.toContain('<script>');
   });
 
   test('an unknown path returns 404 without a redirect', async () => {

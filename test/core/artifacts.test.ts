@@ -94,7 +94,7 @@ describe('publish', () => {
       .rejects.toThrow(/title/);
     await expect(svc.publish(actor, { project: 'p', createProject: true, title: 'T', files: [html('a.html', 'x')] }))
       .rejects.toThrow(/index\.html/);
-    expect(await svc.list()).toHaveLength(0);
+    expect((await svc.list()).artifacts).toHaveLength(0);
   });
 
   test('republish carries unnamed files, replaces named ones, and removes null content', async () => {
@@ -212,7 +212,7 @@ describe('publish', () => {
     const six = Array.from({ length: 6 }, (_, i) => big(`f${i}.bin`, 9 * MB));
     await expect(svc.publish(actor, { project: 'p', title: 'T2', files: [html('index.html', 'x'), ...six] }))
       .rejects.toThrow(/50 MB/);
-    expect(await svc.list()).toHaveLength(1);
+    expect((await svc.list()).artifacts).toHaveLength(1);
   });
 
   test('a null-content file does not count toward the limits and a missing one is ignored', async () => {
@@ -317,8 +317,8 @@ describe('read, file, list', () => {
   test('list returns views for all artifacts or one project, and projects counts them', async () => {
     await first();
     await svc.publish(actor, { project: 'q', createProject: true, title: 'Q', files: [html('index.html', 'q')] });
-    expect(await svc.list()).toHaveLength(2);
-    const inP = await svc.list('p');
+    expect((await svc.list()).artifacts).toHaveLength(2);
+    const inP = (await svc.list({ project: 'p' })).artifacts;
     expect(inP).toHaveLength(1);
     expect(inP[0]).not.toHaveProperty('files');
     expect(inP[0]?.lastAuthor).toEqual({ account: 'a@x.com', machine: 'laptop' });
@@ -339,8 +339,53 @@ test('list makes the same number of store calls for one artifact or many', async
   const listing = createService({
     meta: counting, blobs, now: () => new Date(), newId: () => 'x', engine: openNodeEngine(join(dir, 'dbs')), contentUrl: 'http://content.test' });
   for (let i = 0; i < 21; i++) await first();
-  expect(await listing.list('p')).toHaveLength(21);
+  expect((await listing.list({ project: 'p' })).artifacts).toHaveLength(21);
   expect(calls).toBe(1);
+});
+
+describe('list paging', () => {
+  test('pages cover every artifact once, and the last page has no cursor', async () => {
+    const made = new Set<string>();
+    for (let i = 0; i < 5; i++) made.add((await first()).id);
+    const seen: string[] = [];
+    let cursor: string | undefined;
+    const sizes: number[] = [];
+    do {
+      const page = await svc.list({ limit: 2, ...(cursor && { cursor }) });
+      sizes.push(page.artifacts.length);
+      seen.push(...page.artifacts.map((a) => a.id));
+      cursor = page.nextCursor ?? undefined;
+    } while (cursor);
+    expect(sizes).toEqual([2, 2, 1]);
+    expect(new Set(seen)).toEqual(made);
+    expect(seen).toHaveLength(5);
+  });
+
+  test('a page that ends exactly at the last artifact has no cursor', async () => {
+    await first();
+    await first();
+    expect((await svc.list({ limit: 2 })).nextCursor).toBeNull();
+  });
+
+  test('the default page holds 50 artifacts', async () => {
+    for (let i = 0; i < 51; i++) await first();
+    const page = await svc.list();
+    expect(page.artifacts).toHaveLength(50);
+    expect(page.nextCursor).not.toBeNull();
+  });
+
+  test.each([0, -1, 1.5, 201, Number.NaN])('limit %s is rejected', async (limit) => {
+    await expect(svc.list({ limit })).rejects.toThrow(ValidationError);
+  });
+
+  test.each(['', 'nope', '2026-01-01_abc', '2026-01-01T00:00:00.000Z_'])('cursor %j is rejected', async (cursor) => {
+    await expect(svc.list({ cursor })).rejects.toThrow(ValidationError);
+  });
+
+  test('a search with too many words is rejected', async () => {
+    await expect(svc.list({ query: 'w '.repeat(11) })).rejects.toThrow(ValidationError);
+    expect((await svc.list({ query: '   ' })).artifacts).toEqual([]);
+  });
 });
 
 describe('remove', () => {
@@ -352,7 +397,7 @@ describe('remove', () => {
     expect(await meta.getArtifact(a.id)).toBeNull();
     expect(await blobs.get(hashes.get('index.html') as string)).toBeNull();
     expect(await blobs.get(hashes.get('s.txt') as string)).not.toBeNull();
-    expect(await svc.list()).toHaveLength(1);
+    expect((await svc.list()).artifacts).toHaveLength(1);
     expect(b.id).not.toBe(a.id);
   });
 

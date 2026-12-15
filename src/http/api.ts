@@ -4,7 +4,8 @@ import { ValidationError } from '../core/errors';
 import type { FileInput } from '../core/service';
 import type { Actor, Statement } from '../core/types';
 import {
-  createDbSchema, decodeFiles, editSchema, publishSchema, querySchema, toEditInput, toPublishInput, uploadMetaSchema,
+  createDbSchema, decodeFiles, editSchema, listQuerySchema, publishSchema, querySchema, toEditInput, toListInput,
+  toPublishInput, uploadMetaSchema,
 } from './api-schemas';
 import { jsonSafeRows } from './json-rows';
 import { actorFor, machineFor } from './machine-auth';
@@ -73,7 +74,7 @@ function artifactRoutes(api: Hono<Env>, { service }: AppDeps): void {
     const body = editSchema.parse(await jsonBody(c));
     return ok(c, await service.edit(c.get('actor'), toEditInput(c.req.param('id'), body)));
   });
-  api.get('/artifacts', async (c) => ok(c, await service.list(c.req.query('project'))));
+  api.get('/artifacts', async (c) => ok(c, await service.list(toListInput(listQuerySchema.parse(c.req.query())))));
   api.get('/artifacts/:id', async (c) => {
     const paths = c.req.query('paths')?.split(',').filter((p) => p !== '');
     const version = parseVersion(c.req.query('version'));

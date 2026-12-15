@@ -13,7 +13,8 @@ export function fail(c: Context, status: Exclude<Status, 200>, error: string): R
   return c.json({ success: false, data: null, error }, status);
 }
 
-function zodMessage(err: ZodError): string {
+/** Describes the first problem in one sentence. */
+export function zodMessage(err: ZodError): string {
   const issue = err.issues[0];
   if (issue?.code === 'unrecognized_keys') {
     return `Unknown field ${issue.keys.map((k) => `"${[...issue.path, k].join('.')}"`).join(', ')}.`;
