@@ -1,6 +1,7 @@
-import { mkdtempSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { afterEach } from 'vitest';
 import { createService } from '../../src/core/service';
 import { loadConfig, type Config } from '../../src/http/config';
 import type { AppDeps } from '../../src/http/management';
@@ -17,8 +18,16 @@ export const baseEnv = {
   SESSION_SECRET: 's'.repeat(32), MACHINE_SECRETS: `laptop:${LAPTOP_SECRET},desk:${DESK_SECRET}`,
 };
 
+const tempDirs: string[] = [];
+
+afterEach(() => {
+  for (const dir of tempDirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+});
+
+/** Creates temporary adapters that the next afterEach hook removes. */
 export async function testDeps(overrides: Partial<Config> = {}): Promise<AppDeps> {
   const dir = mkdtempSync(join(tmpdir(), 'artifactory-http-'));
+  tempDirs.push(dir);
   const meta = openNodeMetadata(':memory:', 'migrations');
   const blobs = openNodeBlobs(join(dir, 'blobs'));
   const engine = openNodeEngine(join(dir, 'dbs'));

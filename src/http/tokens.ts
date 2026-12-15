@@ -40,13 +40,15 @@ export async function sign(
 
 /** Returns the payload, or null for any token that is malformed, forged, for another purpose, or expired. */
 export async function verify<T>(secret: string, purpose: Purpose, token: string, now: Date): Promise<T | null> {
+  if (!/^[0-9A-Za-z_.-]+$/.test(token)) return null;
   const parts = token.split('.');
-  if (parts.length !== 3 || !/^\d{1,15}$/.test(parts[0]!)) return null;
+  if (parts.length !== 3 || !/^(0|[1-9]\d{0,14})$/.test(parts[0]!)) return null;
   const [expiryText, body, macText] = parts as [string, string, string];
   const expiry = Number(expiryText);
   const mac = fromBase64Url(macText);
   const bodyBytes = fromBase64Url(body);
-  if (!mac || !bodyBytes) return null;
+  // Re-encoding rejects non-canonical forms, such as set padding bits, that decode to the same bytes.
+  if (!mac || !bodyBytes || toBase64Url(mac) !== macText || toBase64Url(bodyBytes) !== body) return null;
   const ok = await crypto.subtle.verify(
     'HMAC', await hmacKey(secret, 'verify'), mac as BufferSource, macInput(purpose, expiry, body) as BufferSource,
   );

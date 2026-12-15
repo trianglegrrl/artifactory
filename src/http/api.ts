@@ -1,4 +1,5 @@
 import { Hono, type Context } from 'hono';
+import { bodyLimit } from 'hono/body-limit';
 import { ValidationError } from '../core/errors';
 import type { FileInput } from '../core/service';
 import type { Actor, Statement } from '../core/types';
@@ -7,7 +8,7 @@ import {
 } from './api-schemas';
 import { actorFor, machineFor } from './machine-auth';
 import type { AppDeps } from './management';
-import { ok } from './respond';
+import { fail, ok } from './respond';
 
 type Env = { Variables: { actor: Actor } };
 
@@ -21,8 +22,11 @@ async function jsonBody(c: Context): Promise<unknown> {
 
 function parseVersion(text: string | undefined): number | undefined {
   if (text === undefined) return undefined;
-  if (!/^\d+$/.test(text)) throw new ValidationError('version must be a whole number.');
-  return Number(text);
+  const n = Number(text);
+  if (!/^\d+$/.test(text) || !Number.isSafeInteger(n) || n < 1) {
+    throw new ValidationError('version must be a positive whole number.');
+  }
+  return n;
 }
 
 async function readUpload(c: Context): Promise<{ meta: unknown; files: FileInput[] }> {
@@ -49,7 +53,15 @@ async function readUpload(c: Context): Promise<{ meta: unknown; files: FileInput
   return { meta, files };
 }
 
+const MAX_REQUEST_BYTES = 64 * 1024 * 1024;
+const limitBody = bodyLimit({
+  maxSize: MAX_REQUEST_BYTES,
+  onError: (c) => fail(c, 413, 'The request body is larger than 64 MB.'),
+});
+
 function artifactRoutes(api: Hono<Env>, { service }: AppDeps): void {
+  api.use('/artifacts', limitBody);
+  api.use('/artifacts/upload', limitBody);
   api.post('/artifacts', async (c) => {
     const body = publishSchema.parse(await jsonBody(c));
     return ok(c, await service.publish(c.get('actor'), toPublishInput(body, decodeFiles(body.files))));
