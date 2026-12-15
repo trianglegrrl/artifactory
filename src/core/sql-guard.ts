@@ -5,15 +5,19 @@ export const MAX_PARAMS = 100;
 export const MAX_SQL_BYTES = 100_000;
 export const MAX_ROWS = 1000;
 
-/** Keywords that would let a statement leave its transaction or reach another database or file. */
-const FORBIDDEN_FIRST_WORDS = new Set([
-  'BEGIN', 'COMMIT', 'END', 'EXPLAIN', 'ROLLBACK', 'SAVEPOINT', 'RELEASE', 'ATTACH', 'DETACH', 'PRAGMA', 'VACUUM',
-]);
+/** The only statement kinds allowed; everything else (transaction control, ATTACH, VACUUM, ...) is refused. */
+const ALLOWED_FIRST_WORDS = [
+  'SELECT', 'INSERT', 'UPDATE', 'DELETE', 'REPLACE', 'WITH', 'VALUES', 'CREATE', 'DROP', 'ALTER',
+] as const;
+const ALLOWED_FIRST_WORD_SET: ReadonlySet<string> = new Set(ALLOWED_FIRST_WORDS);
 
-// As in SQLite's tokenizer: identifier and number characters are ASCII alphanumerics, `_`, and any
-// non-ASCII character; `$` may continue a word but not start one.
-const WORD_START = /[A-Za-z0-9_\u0080-\uFFFF]/;
-const WORD_CHAR = /[A-Za-z0-9_$\u0080-\uFFFF]/;
+// Outside quotes and comments only ASCII is allowed, so the scan below never has to match SQLite's handling
+// of a byte order mark, other whitespace, or non-ASCII identifier characters.
+const WORD_START = /[A-Za-z0-9_]/;
+const WORD_CHAR = /[A-Za-z0-9_$]/;
+const ALLOWED_OUTSIDE_QUOTES = /[\x20-\x7E\t\n\r]/;
+const CHARACTER_MESSAGE =
+  'Outside quotes and comments, SQL may contain only printable ASCII, tabs, and line breaks.';
 /** Characters that begin a named or TCL-style SQLite variable, such as `$a(--)`, which hides SQL from this scan. */
 const VARIABLE_START = /[$@#:]/;
 const VARIABLE_MESSAGE = 'Named variables ($a, :a, @a, #a) are not supported; use positional ? or ?NNN parameters.';
@@ -35,6 +39,9 @@ function skipQuoted(sql: string, start: number): number {
   throw new ValidationError('SQL has an unterminated quoted string or identifier.');
 }
 
+/** Upper-cases ASCII letters only, so that no non-ASCII letter folds into a keyword. */
+const asciiUpper = (word: string): string => word.replace(/[a-z]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 32));
+
 function skipComment(sql: string, start: number): number {
   if (sql[start + 1] === '-') {
     const nl = sql.indexOf('\n', start);
@@ -45,50 +52,40 @@ function skipComment(sql: string, start: number): number {
   return end + 2;
 }
 
-/**
- * Splits SQL into words, semicolons, and other tokens, dropping comments, whitespace, and string contents.
- * `visible` is the SQL text outside comments, string literals included.
- */
-function tokenize(sql: string): { tokens: Token[]; visible: string } {
-  const tokens: Token[] = [];
-  const visible: string[] = [];
-  let i = 0;
-  while (i < sql.length) {
-    const ch = sql[i];
-    if (ch in QUOTES) {
-      const end = skipQuoted(sql, i);
-      visible.push(sql.slice(i, end));
-      i = end;
-      tokens.push({ kind: 'other' });
-    } else if ((ch === '-' && sql[i + 1] === '-') || (ch === '/' && sql[i + 1] === '*')) {
-      i = skipComment(sql, i);
-      visible.push(' ');
-    } else if (ch === ';') {
-      tokens.push({ kind: 'semi' });
-      visible.push(ch);
-      i += 1;
-    } else if (ch === '?') {
-      // A positional parameter is `?` plus any ASCII digits; scanning resumes right after them.
-      let j = i + 1;
-      while (j < sql.length && sql[j] >= '0' && sql[j] <= '9') j += 1;
-      tokens.push({ kind: 'other' });
-      visible.push(sql.slice(i, j));
-      i = j;
-    } else if (VARIABLE_START.test(ch)) {
-      throw new ValidationError(VARIABLE_MESSAGE);
-    } else if (WORD_START.test(ch)) {
-      let j = i;
-      while (j < sql.length && WORD_CHAR.test(sql[j])) j += 1;
-      tokens.push({ kind: 'word', text: sql.slice(i, j).toUpperCase() });
-      visible.push(sql.slice(i, j));
-      i = j;
-    } else {
-      if (!/\s/.test(ch)) tokens.push({ kind: 'other' });
-      visible.push(ch);
-      i += 1;
-    }
+const scanWhile = (sql: string, from: number, pattern: RegExp): number => {
+  let j = from;
+  while (j < sql.length && pattern.test(sql[j])) j += 1;
+  return j;
+};
+
+/** Reads the token at `i`; returns it (null for whitespace and comments) and the index just past it. */
+function scanToken(sql: string, i: number): { token: Token | null; next: number } {
+  const ch = sql[i];
+  if (ch in QUOTES) return { token: { kind: 'other' }, next: skipQuoted(sql, i) };
+  if ((ch === '-' && sql[i + 1] === '-') || (ch === '/' && sql[i + 1] === '*')) {
+    return { token: null, next: skipComment(sql, i) };
   }
-  return { tokens, visible: visible.join('') };
+  if (ch === ';') return { token: { kind: 'semi' }, next: i + 1 };
+  // A positional parameter is `?` plus any ASCII digits; scanning resumes right after them.
+  if (ch === '?') return { token: { kind: 'other' }, next: scanWhile(sql, i + 1, /[0-9]/) };
+  if (VARIABLE_START.test(ch)) throw new ValidationError(VARIABLE_MESSAGE);
+  if (WORD_START.test(ch)) {
+    const next = scanWhile(sql, i, WORD_CHAR);
+    return { token: { kind: 'word', text: asciiUpper(sql.slice(i, next)) }, next };
+  }
+  if (!ALLOWED_OUTSIDE_QUOTES.test(ch)) throw new ValidationError(CHARACTER_MESSAGE);
+  return { token: /[ \t\n\r]/.test(ch) ? null : { kind: 'other' }, next: i + 1 };
+}
+
+/** Splits SQL into words, semicolons, and other tokens, dropping comments, whitespace, and string contents. */
+function tokenize(sql: string): Token[] {
+  const tokens: Token[] = [];
+  for (let i = 0; i < sql.length;) {
+    const { token, next } = scanToken(sql, i);
+    if (token) tokens.push(token);
+    i = next;
+  }
+  return tokens;
 }
 
 const wordAt = (tokens: Token[], i: number): string | undefined => {
@@ -122,8 +119,8 @@ function triggerEnd(tokens: Token[]): number {
 
 function checkSingleStatement(tokens: Token[]): void {
   const first = wordAt(tokens, 0);
-  if (first && FORBIDDEN_FIRST_WORDS.has(first)) {
-    throw new ValidationError(`${first} statements are not allowed.`);
+  if (first === undefined || !ALLOWED_FIRST_WORD_SET.has(first)) {
+    throw new ValidationError(`A statement must start with one of: ${ALLOWED_FIRST_WORDS.join(', ')}.`);
   }
   const bodyEnd = isTriggerStart(tokens) ? triggerEnd(tokens) : tokens.findIndex((t) => t.kind === 'semi');
   if (bodyEnd === -1) return;
@@ -135,8 +132,9 @@ function checkSingleStatement(tokens: Token[]): void {
 }
 
 const PRAGMA_MESSAGE =
-  'PRAGMA is unavailable, including pragma_* functions. Use the schema call for introspection, ' +
-  'and pass text that contains the word "pragma" as a bound parameter.';
+  'PRAGMA is unavailable, including pragma_* functions, and the word "pragma" may not appear anywhere in ' +
+  'the SQL text, comments included. Use the schema call for introspection, and pass text that contains ' +
+  '"pragma" as a bound parameter.';
 
 function checkShape(statement: Statement): void {
   const s = statement as { sql?: unknown; params?: unknown } | null;
@@ -151,8 +149,9 @@ function checkStatement(statement: Statement): void {
   if ((statement.params?.length ?? 0) > MAX_PARAMS) {
     throw new ValidationError(`A statement may bind at most ${MAX_PARAMS} parameters.`);
   }
-  const { tokens, visible } = tokenize(statement.sql);
-  if (/pragma/i.test(visible)) throw new ValidationError(PRAGMA_MESSAGE);
+  if (statement.sql.includes('\0')) throw new ValidationError('SQL must not contain a NUL character.');
+  if (/pragma/i.test(statement.sql)) throw new ValidationError(PRAGMA_MESSAGE);
+  const tokens = tokenize(statement.sql);
   if (tokens.length === 0 || tokens.every((t) => t.kind === 'semi')) {
     throw new ValidationError('A statement must not be empty.');
   }
