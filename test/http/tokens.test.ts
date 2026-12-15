@@ -1,11 +1,17 @@
 import { describe, expect, test } from 'vitest';
-import { sign, verify } from '../../src/http/tokens';
+import { sign, verify, verifyWithExpiry } from '../../src/http/tokens';
 
 const secret = 's'.repeat(32);
 const now = new Date('2026-01-02T03:04:05.000Z');
 const later = (s: number) => new Date(now.getTime() + s * 1000);
 
 describe('tokens', () => {
+  test('verifyWithExpiry returns the payload and the expiry the token was signed with', async () => {
+    const token = await sign(secret, 'handoff', { nonce: 'n' }, 60, now);
+    expect(await verifyWithExpiry(secret, 'handoff', token, later(30))).toEqual({ payload: { nonce: 'n' }, expiresAt: later(60) });
+    expect(await verifyWithExpiry(secret, 'handoff', token, later(60))).toBeNull();
+    expect(await verifyWithExpiry(secret, 'session', token, now)).toBeNull();
+  });
   test('verifies with the same secret and purpose', async () => {
     const token = await sign(secret, 'session', { email: 'a@x.com' }, 60, now);
     expect(await verify(secret, 'session', token, later(30))).toEqual({ email: 'a@x.com' });

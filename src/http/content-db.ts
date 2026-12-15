@@ -1,4 +1,4 @@
-import { Hono, type Context } from 'hono';
+import { Hono, type Context, type MiddlewareHandler } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { z } from 'zod';
 import { ValidationError } from '../core/errors';
@@ -46,12 +46,21 @@ async function checkArtifact(deps: AppDeps, project: string, artifactId: string)
   }
 }
 
+/** requireSameOrigin, answering its 403 with the REST envelope the page script reads. */
+function sameOriginEnvelope(origin: string): MiddlewareHandler {
+  const check = requireSameOrigin(origin);
+  return async (c, next) => {
+    const refused = await check(c, next);
+    if (refused) return fail(c, 403, 'This request must come from an artifact page on this origin.');
+  };
+}
+
 /** Routes under /p: one-statement queries and schema reads from artifact pages. */
 export function contentDbRoutes(deps: AppDeps): Hono<ContentEnv> {
   const { service, config } = deps;
   const db = new Hono<ContentEnv>();
   db.use('*', requireDbViewer(deps));
-  db.use('*', requireSameOrigin(config.contentUrl));
+  db.use('*', sameOriginEnvelope(config.contentUrl));
   db.post(
     '/:project/db/:name/query',
     bodyLimit({ maxSize: MAX_QUERY_BYTES, onError: (c) => fail(c, 413, 'The request body is larger than 1 MB.') }),

@@ -11,6 +11,8 @@ export function contentPolicy(cdnAllowlist: string[]): string {
     "form-action 'self'",
     "base-uri 'self'",
     "frame-ancestors 'none'",
+    "object-src 'none'",
+    "webrtc 'block'",
   ].join('; ');
 }
 
@@ -56,11 +58,21 @@ export function pageScript(project: string, artifactId: string): string {
 })();`;
 }
 
-/** Puts `<script>` right after the opening head tag, or at the start of the document when there is none. */
+const LEADING_DOCTYPE = /^\uFEFF?\s*<!doctype[^>]*>/i;
+/** Matches a comment (unterminated runs to the end) or an opening head tag, so a head inside a comment is skipped. */
+const COMMENT_OR_HEAD = /<!--[\s\S]*?(?:-->|$)|<head(?:\s[^>]*)?>/gi;
+
+/** The index just after the first opening head tag outside a comment, or after a leading doctype, or 0. */
+function scriptPosition(html: string): number {
+  for (const match of html.matchAll(COMMENT_OR_HEAD)) {
+    if (!match[0].startsWith('<!--')) return match.index + match[0].length;
+  }
+  return LEADING_DOCTYPE.exec(html)?.[0].length ?? 0;
+}
+
+/** Puts `<script>` right after the opening head tag, else after a leading doctype, else at the start. */
 export function injectScript(html: string, project: string, artifactId: string): string {
   const element = `<script>${pageScript(project, artifactId)}</script>`;
-  const head = /<head(?:\s[^>]*)?>/i.exec(html);
-  if (!head) return element + html;
-  const at = head.index + head[0].length;
+  const at = scriptPosition(html);
   return html.slice(0, at) + element + html.slice(at);
 }
