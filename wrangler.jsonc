@@ -4,6 +4,17 @@
   "main": "src/cloudflare/worker.ts",
   "compatibility_date": "2026-08-01",
   "compatibility_flags": ["nodejs_compat"],
+  // Non-secret settings, with placeholder values. Deployment replaces them; CDN_ALLOWLIST may be added here too.
+  // Set SESSION_SECRET, MACHINE_SECRETS, and GOOGLE_CLIENT_SECRET with `wrangler secret put NAME`, never here.
+  // For `wrangler dev`, .dev.vars (copied from .dev.vars.example) overrides these values.
+  "vars": {
+    "BASE_URL": "https://artifactory.example.com",
+    "CONTENT_URL": "https://artifacts.example.net",
+    "AUTH_MODE": "google",
+    "GOOGLE_CLIENT_ID": "placeholder.apps.googleusercontent.com",
+    "ALLOWED_EMAILS": "you@example.com",
+    "ALLOWED_ACCOUNTS": "you@example.com"
+  },
   "d1_databases": [
     {
       "binding": "DB",

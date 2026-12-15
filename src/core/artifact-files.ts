@@ -69,7 +69,7 @@ export function toFileRows(artifactId: string, version: number, files: readonly 
 
 export function decodeUtf8(path: string, bytes: Uint8Array): string {
   try {
-    return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+    return new TextDecoder('utf-8', { fatal: true, ignoreBOM: false }).decode(bytes);
   } catch {
     throw new ValidationError(`File "${path}" is not valid UTF-8 text.`);
   }

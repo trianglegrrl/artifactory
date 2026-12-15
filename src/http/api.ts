@@ -6,6 +6,7 @@ import type { Actor, Statement } from '../core/types';
 import {
   createDbSchema, decodeFiles, editSchema, publishSchema, querySchema, toEditInput, toPublishInput, uploadMetaSchema,
 } from './api-schemas';
+import { jsonSafeRows } from './json-rows';
 import { actorFor, machineFor } from './machine-auth';
 import type { AppDeps } from './management';
 import { fail, ok } from './respond';
@@ -101,7 +102,8 @@ function databaseRoutes(api: Hono<Env>, { service }: AppDeps): void {
   api.post('/projects/:project/databases/:name/query', async (c) => {
     const { statements } = querySchema.parse(await jsonBody(c));
     const list: Statement[] = statements.map((s) => ({ sql: s.sql, ...(s.params && { params: s.params }) }));
-    return ok(c, await service.dbQuery(c.get('actor'), c.req.param('project'), c.req.param('name'), list));
+    const results = await service.dbQuery(c.get('actor'), c.req.param('project'), c.req.param('name'), list);
+    return ok(c, results.map((r) => ({ ...r, rows: jsonSafeRows(r.rows) })));
   });
   api.get('/projects/:project/databases/:name/schema', async (c) =>
     ok(c, await service.dbSchema(c.req.param('project'), c.req.param('name'))));

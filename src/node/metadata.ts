@@ -18,7 +18,10 @@ function migrate(sqlite: Database.Database, migrationsDir: string): void {
   });
 }
 
-export function openNodeMetadata(file: string, migrationsDir: string): MetadataStore {
+/** A metadata store backed by one SQLite file; `close` releases the file handle. */
+export type NodeMetadataStore = MetadataStore & { close(): void };
+
+export function openNodeMetadata(file: string, migrationsDir: string): NodeMetadataStore {
   const sqlite = new Database(file);
   sqlite.pragma('journal_mode = WAL');
   migrate(sqlite, migrationsDir);
@@ -26,5 +29,6 @@ export function openNodeMetadata(file: string, migrationsDir: string): MetadataS
   const runAll = sqlite.transaction((queries: RunnableQuery[]) => {
     for (const q of queries) q.run();
   });
-  return createMetadataStore(db, async (queries) => runAll(queries));
+  const store = createMetadataStore(db, async (queries) => runAll(queries));
+  return { ...store, close: () => sqlite.close() };
 }

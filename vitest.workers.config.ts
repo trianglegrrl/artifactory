@@ -8,7 +8,18 @@ export default defineConfig(async () => {
       cloudflareTest({
         remoteBindings: false,
         wrangler: { configPath: './wrangler.jsonc' },
-        miniflare: { bindings: { TEST_MIGRATIONS: migrations } },
+        miniflare: {
+          bindings: {
+            TEST_MIGRATIONS: migrations,
+            BASE_URL: 'http://localhost',
+            CONTENT_URL: 'http://127.0.0.1',
+            AUTH_MODE: 'mock',
+            ALLOWED_EMAILS: 'a@x.com',
+            ALLOWED_ACCOUNTS: 'a@x.com',
+            SESSION_SECRET: 's'.repeat(32),
+            MACHINE_SECRETS: `laptop:${'l'.repeat(32)}`,
+          },
+        },
       }),
     ],
     test: {
