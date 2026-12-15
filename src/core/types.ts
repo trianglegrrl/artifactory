@@ -88,3 +88,12 @@ export interface MetadataStore {
   /** Returns false when the nonce was used before. */
   useCode(nonce: string, expiresAt: string): Promise<boolean>;
 }
+
+/** Content-addressed file bytes, keyed by a 64-character lowercase hex SHA-256 hash. */
+export interface BlobStore {
+  /** Idempotent: storing the same hash twice succeeds. */
+  put(hash: string, bytes: Uint8Array): Promise<void>;
+  get(hash: string): Promise<Uint8Array | null>;
+  /** Resolves when the hash is absent. */
+  delete(hash: string): Promise<void>;
+}
