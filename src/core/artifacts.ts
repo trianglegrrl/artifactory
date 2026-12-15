@@ -42,12 +42,17 @@ async function audit(d: ArtifactDeps, actor: Actor, action: string, target: stri
   });
 }
 
+/** The content-origin URL that serves an artifact's current version. */
+export function artifactUrl(contentUrl: string, id: string): string {
+  return `${contentUrl}/a/${id}/`;
+}
+
 async function viewAt(d: ArtifactDeps, a: Artifact, version = a.currentVersion): Promise<ArtifactView> {
   const [files, versions] = await Promise.all([d.meta.listFiles(a.id, version), d.meta.listVersions(a.id)]);
   const author = versions.find((v) => v.number === version);
   return {
     ...a,
-    url: `${d.contentUrl}/a/${a.id}/`,
+    url: artifactUrl(d.contentUrl, a.id),
     files: files.map((f) => ({ path: f.path, contentType: f.contentType, size: f.size })),
     lastAuthor: { account: author?.account ?? '', machine: author?.machine ?? '' },
   };

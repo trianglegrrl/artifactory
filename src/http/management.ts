@@ -1,6 +1,7 @@
 import { Hono } from 'hono';
 import type { MetadataStore } from '../core/types';
 import type { Service } from '../core/service';
+import { mountMcp } from '../mcp/tools';
 import { apiRoutes } from './api';
 import type { Config } from './config';
 import { createGoogleClient, type GoogleClient } from './google';
@@ -23,6 +24,7 @@ export function createManagementApp(deps: AppDeps): Hono<SessionEnv> {
   app.use('*', securityHeaders);
   app.use('*', htmlPolicy(deps.config.contentUrl));
   app.route('/api', apiRoutes(deps));
+  mountMcp(app, deps);
   app.route('/auth', loginRoutes(deps, google));
   app.route('/', galleryRoutes(deps));
   app.onError((err, c) => errorResponse(c, err));
