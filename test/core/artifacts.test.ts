@@ -328,25 +328,18 @@ describe('read, file, list', () => {
 });
 
 test('list makes the same number of store calls for one artifact or many', async () => {
-  const counted = { count: 0 };
+  let calls = 0;
   const counting = new Proxy(meta, {
-    get(target, key, receiver) {
-      const value = Reflect.get(target, key, receiver);
-      if (typeof value !== 'function') return value;
-      return (...args: unknown[]) => { counted.count += 1; return value.apply(target, args); };
+    get: (target, key) => {
+      const value = Reflect.get(target, key);
+      return typeof value === 'function' ? (...args: unknown[]) => { calls += 1; return value.apply(target, args); } : value;
     },
   });
   const listing = createService({
-    meta: counting, blobs, engine: openNodeEngine(join(dir, 'dbs')), now: () => new Date(), newId: () => 'x', contentUrl: 'http://content.test',
-  });
-  await first();
-  await listing.list('p');
-  const forOne = counted.count;
-  for (let i = 0; i < 20; i++) await first();
-  counted.count = 0;
+    meta: counting, blobs, now: () => new Date(), newId: () => 'x', engine: openNodeEngine(join(dir, 'dbs')), contentUrl: 'http://content.test' });
+  for (let i = 0; i < 21; i++) await first();
   expect(await listing.list('p')).toHaveLength(21);
-  expect(counted.count).toBe(forOne);
-  expect(counted.count).toBeLessThanOrEqual(2);
+  expect(calls).toBe(1);
 });
 
 describe('remove', () => {
