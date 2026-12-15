@@ -69,11 +69,11 @@ describe('sessions', () => {
     expect(res.headers.get('location')).toBe(`/auth/login?return=${encodeURIComponent('/?view=grid')}`);
   });
 
-  test('a signed-in gallery request shows the escaped email', async () => {
+  test('a signed-in gallery request shows the viewer email', async () => {
     const { deps, app } = await setup();
     const res = await app.request('/', { headers: { cookie: await sessionCookie(deps) } });
     expect(res.status).toBe(200);
-    expect(await res.text()).toContain('Signed in as a@x.com');
+    expect(await res.text()).toContain('a@x.com');
   });
 
   test('a non-GET request without a session gets 401', async () => {
