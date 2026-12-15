@@ -5,7 +5,7 @@ description: Create and query shared SQLite databases on the team's Artifactory 
 
 # Artifactory databases
 
-A database belongs to a project. Every account and every artifact page in that project shares it: what you write, a page reads, and what a page writes, you read. Use the `artifactory` skill first to find `account`, `hostname`, `directory`, and the project slug from `.artifactory.json`; every call below passes `account`, and the writing calls (`database_create`, `database_query`, `database_drop`) also pass `hostname` and `directory`.
+A database is named within a project, but the project is no access boundary: every account, and every artifact page on the server whatever its project, can read and write it. What you write, a page reads, and what a page writes, you read. Use the `artifactory` skill first to find `account`, `hostname`, `directory`, and the project slug from `.artifactory.json`; every call below passes `account`, and the writing calls (`database_create`, `database_query`, `database_drop`) also pass `hostname` and `directory`.
 
 ## Create a database, then read its schema
 
@@ -54,7 +54,7 @@ The result has one entry per statement: `{ columns, rows, rowsWritten, truncated
 
 ## Query from an artifact page
 
-Pages in the project get `window.artifactory` with two functions:
+An artifact's `index.html` gets `window.artifactory`; other HTML files in the artifact do not. It calls databases in the page's own project, with two functions:
 
 - `await window.artifactory.query(database, sql, params)` runs one statement and returns `{ columns, rows, rowsWritten, truncated }`, with rows as arrays and BLOBs as base64 strings.
 - `await window.artifactory.schema(database)` returns the tables, each with its columns and indexes.

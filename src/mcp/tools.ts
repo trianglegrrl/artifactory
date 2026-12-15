@@ -136,7 +136,7 @@ function artifactReadTools(server: McpServer, ctx: ToolContext): void {
 function databaseTools(server: McpServer, ctx: ToolContext): void {
   const { service } = ctx.deps;
   register(server, ctx, 'database_create', {
-    description: 'Create an empty SQLite database in a project. Artifact pages in that project can query it.',
+    description: 'Create an empty SQLite database in a project. Any artifact page on the server, in any project, can query it.',
     schema: createDbSchema.extend({ project: projectSlug, ...writerFields }),
     run: (a, actor) => service.dbCreate(actor, a.project, a.name),
   });
