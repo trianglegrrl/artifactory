@@ -7,7 +7,7 @@ description: Publish HTML pages (reports, dashboards, diagrams, prototypes) to t
 
 Artifactory hosts HTML artifacts. Each artifact belongs to a project, has numbered versions, and has a URL that people on the team open in a browser. You reach it through the `artifactory` MCP tools.
 
-If those tools are missing in Codex, ask the user to register the server once (Codex does not expand `${ARTIFACTORY_URL}` in a plugin's server URL): `codex mcp add artifactory --url "$ARTIFACTORY_URL/mcp" --bearer-token-env-var ARTIFACTORY_SECRET`.
+In Codex, the plugin brings only these skills and a hook; the server is registered once per machine with `codex mcp add artifactory --url "$ARTIFACTORY_URL/mcp" --bearer-token-env-var ARTIFACTORY_SECRET`. If the Artifactory tools are missing, ask the user to run that command and restart Codex.
 
 Publish when the work would be clearer as a page (a table, chart, diagram, or long report) or when it is meant for other people to read. Answer in the terminal when the user only wants a quick answer.
 
@@ -22,7 +22,7 @@ Publish when the work would be clearer as a page (a table, chart, diagram, or lo
      Never print `auth.json` or any token. If the command fails, ask the user which email to use.
 2. **Hostname.** Writing calls also pass `hostname`, the output of the `hostname` command.
 3. **Project root.** The project root is the output of `git rev-parse --show-toplevel`, or the working directory outside a git repository. Writing calls pass it as `directory`.
-4. **Project.** Read `.artifactory.json` at the project root; its `project` field is the project slug. In Claude Code a hook creates this file before the first Artifactory call. If the file is missing, create it yourself: `{ "project": "<slug>" }`, where the slug is the name of the main checkout's directory (in a worktree, the parent directory of `git rev-parse --path-format=absolute --git-common-dir`), lower-cased, with every run of characters other than a-z and 0-9 replaced by `-`, leading and trailing `-` removed, at most 63 characters, and `project` if nothing is left.
+4. **Project.** Read `.artifactory.json` at the project root; its `project` field is the project slug. A hook creates this file before the first Artifactory call (in Codex, only once the user has trusted the plugin's hooks). If the file is missing, create it yourself: `{ "project": "<slug>" }`, where the slug is the name of the main checkout's directory (in a worktree, the parent directory of `git rev-parse --path-format=absolute --git-common-dir`), lower-cased, with every run of characters other than a-z and 0-9 replaced by `-`, leading and trailing `-` removed, then cut to 63 characters, then remove any `-` left at the end; use `project` if nothing is left.
 5. **Reuse projects.** Call `project_list`. If the project already exists under a slightly different name (`my-app` versus `myapp`), edit `.artifactory.json` to use the existing name instead of creating a near-duplicate.
 
 ## Publish a new artifact
@@ -71,11 +71,11 @@ Other tools: `artifact_list` (pass `project` to narrow it), `artifact_versions` 
 
 ## Large or binary files: upload with curl
 
-For binary files, or any file over 1 MB, use the REST multipart upload instead of inline content. The server URL and machine secret are in the `ARTIFACTORY_URL` and `ARTIFACTORY_SECRET` environment variables. Let the shell expand the secret; never echo it, print it, or write it into a file or a command's output.
+For binary files, or any file over 1 MB, use the REST multipart upload instead of inline content. The server URL and machine secret are in the `ARTIFACTORY_URL` and `ARTIFACTORY_SECRET` environment variables. Feed the authorization header to curl on stdin with `-H @-`, as below, so the secret never appears in any process's arguments; never echo it, print it, or write it into a file or a command's output. Never run this command with `curl -v`, `--trace`, or `set -x`: each one prints the secret.
 
 ```sh
-curl -sS -X POST "$ARTIFACTORY_URL/api/artifacts/upload" \
-  -H "Authorization: Bearer $ARTIFACTORY_SECRET" \
+printf 'Authorization: Bearer %s\n' "$ARTIFACTORY_SECRET" | curl -sS -X POST "$ARTIFACTORY_URL/api/artifacts/upload" \
+  -H @- \
   -H "X-Artifactory-Account: you@example.com" \
   -H "X-Artifactory-Hostname: $(hostname)" \
   -H "X-Artifactory-Directory: $(git rev-parse --show-toplevel)" \

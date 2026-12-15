@@ -36,7 +36,6 @@ describe('plugin manifests', () => {
     'plugins/claude-code/.mcp.json',
     'plugins/claude-code/hooks/hooks.json',
     'plugins/codex/plugin.json',
-    'plugins/codex/.mcp.json',
     'plugins/codex/hooks/hooks.json',
     '.claude-plugin/marketplace.json',
     '.agents/plugins/marketplace.json',
@@ -50,8 +49,6 @@ describe('plugin manifests', () => {
     expect(readJson('plugins/claude-code/.claude-plugin/plugin.json').name).toBe('artifactory');
     const codex = readJson('plugins/codex/plugin.json');
     expect(codex).toMatchObject({ name: 'artifactory', version: expect.any(String), description: expect.any(String) });
-    // Codex 0.159 ignores .mcp.json when the root plugin.json declares the Agent Plugins $schema.
-    expect(codex).not.toHaveProperty('$schema');
   });
 
   test('the Claude Code MCP server sends the secret from ARTIFACTORY_SECRET as a bearer header', () => {
@@ -65,14 +62,13 @@ describe('plugin manifests', () => {
     });
   });
 
-  test('the Codex MCP server names ARTIFACTORY_SECRET as its bearer token variable', () => {
-    const { mcpServers } = readJson('plugins/codex/.mcp.json') as { mcpServers: Record<string, Record<string, unknown>> };
-    expect(Object.keys(mcpServers)).toEqual(['artifactory']);
-    expect(mcpServers.artifactory).toMatchObject({
-      type: 'http',
-      url: expect.stringMatching(/\/mcp$/),
-      bearer_token_env_var: 'ARTIFACTORY_SECRET',
-    });
+  test('the Codex plugin ships no MCP config; users register the server with codex mcp add', () => {
+    for (const name of ['.mcp.json', 'mcp.json', '.app.json']) {
+      expect(existsSync(join(CODEX, name)), name).toBe(false);
+    }
+    const codex = readJson('plugins/codex/plugin.json');
+    expect(codex).not.toHaveProperty('mcpServers');
+    expect(codex).not.toHaveProperty('apps');
   });
 
   test('the Claude Code hook runs ensure-project before every Artifactory tool', () => {
@@ -140,5 +136,37 @@ describe('secrets', () => {
 
   test('the secret check catches a token', () => {
     expect(secretShaped('Authorization: Bearer 9fQ2xLr7Tz0aB4cD8eF1gH5jK3mN6pS2vW')).toHaveLength(1);
+  });
+});
+
+describe('skill text', () => {
+  const skills = SKILL_NAMES.map((name) => readFileSync(join(SHARED_SKILLS, name, 'SKILL.md'), 'utf8'));
+  const toolsSource = readFileSync(join(ROOT, 'src/mcp/tools.ts'), 'utf8');
+  const registered = [...toolsSource.matchAll(/register\(server, ctx, '([a-z_]+)'/g)].map((m) => m[1]);
+  /** Argument names such as artifact_id share the tool prefixes; they are not tool names. */
+  const schemaSource = toolsSource + readFileSync(join(ROOT, 'src/http/api-schemas.ts'), 'utf8');
+  const argumentNames = new Set([...schemaSource.matchAll(/\b([a-z_]+): z\./g)].map((m) => m[1]));
+
+  test('no skill puts the secret variable inside a -H argument', () => {
+    for (const text of skills) {
+      expect(text).not.toMatch(/-H\s+(["'])[^"'\n]*ARTIFACTORY_SECRET[^"'\n]*\1/);
+    }
+  });
+
+  test('the upload example feeds the bearer header to curl on stdin', () => {
+    expect(skills[0]).toMatch(/printf 'Authorization: Bearer %s\\n' "\$ARTIFACTORY_SECRET" \|\s*\\?\s*curl[^\n]*\n?[^\n]*-H @-/);
+  });
+
+  test('the manual slug rule removes dashes left by the 63-character cut', () => {
+    expect(skills[0]).toContain('cut to 63 characters, then remove any `-` left at the end');
+  });
+
+  test('every tool a skill names is registered, and every registered tool is named', () => {
+    expect(registered).toHaveLength(12);
+    const named = new Set(skills.flatMap((text) =>
+      [...text.matchAll(/`((?:artifact|database)_[a-z_]+|project_list)`/g)].map((m) => m[1])
+        .filter((name) => !argumentNames.has(name))));
+    for (const tool of named) expect(registered, tool).toContain(tool);
+    for (const tool of registered) expect([...named], tool).toContain(tool);
   });
 });
