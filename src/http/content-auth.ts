@@ -73,7 +73,7 @@ export function contentAuthRoutes(deps: AppDeps): Hono {
   });
   auth.get('/clear', (c) => {
     clearCookie(c, cookieName('content', config.contentUrl), config.contentUrl);
-    return c.redirect(`${trimSlash(config.baseUrl)}/auth/login`, 302);
+    return c.redirect(`${trimSlash(config.baseUrl)}/auth/signed-out`, 302);
   });
   return auth;
 }

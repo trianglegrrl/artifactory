@@ -103,7 +103,7 @@ async function handleHandoff(c: Context<SessionEnv>, deps: AppDeps) {
   return c.redirect(target.href, 302);
 }
 
-/** Routes under /auth: login (mock or Google), callback, logout, and the handoff to the content origin. */
+/** Routes under /auth: login (mock or Google), callback, logout, the signed-out page, and the handoff to the content origin. */
 export function loginRoutes(deps: AppDeps, google: GoogleClient | undefined): Hono {
   const { config } = deps;
   const sameOrigin = requireSameOrigin(config.baseUrl);
@@ -131,6 +131,8 @@ export function loginRoutes(deps: AppDeps, google: GoogleClient | undefined): Ho
     clearCookie(c, cookieName('session', config.baseUrl), config.baseUrl);
     return c.redirect(`${config.contentUrl.replace(/\/+$/, '')}/auth/clear`, 303);
   });
+  // Logout ends here, not on /auth/login: under Google, /auth/login would sign the viewer straight back in.
+  auth.get('/signed-out', (c) => c.html(page('Signed out', html`<h1>Signed out.</h1><p><a href="/auth/login">Sign in</a></p>`)));
   auth.get('/handoff', requireSession(deps), (c) => handleHandoff(c, deps));
   return auth;
 }
