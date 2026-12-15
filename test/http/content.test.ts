@@ -116,10 +116,10 @@ describe('content sign-in', () => {
     expect(res.headers.get('location')).toBe(`${BASE}/auth/handoff?return=${encodeURIComponent('/')}`);
   });
 
-  test('clear removes the cookie and sends the viewer to the login page', async () => {
+  test('clear removes the cookie and sends the viewer to the signed-out page, not to login', async () => {
     const res = await app.request('/auth/clear');
     expect(res.status).toBe(302);
-    expect(res.headers.get('location')).toBe(`${BASE}/auth/login`);
+    expect(res.headers.get('location')).toBe(`${BASE}/auth/signed-out`);
     expect(res.headers.getSetCookie()[0]).toContain('Max-Age=0');
   });
 });

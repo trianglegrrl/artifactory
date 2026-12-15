@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, test } from 'vitest';
+import { beforeEach, describe, expect, test, vi } from 'vitest';
 import type { Config } from '../../src/http/config';
 import type { GoogleClient } from '../../src/http/google';
 import { createManagementApp, type AppDeps } from '../../src/http/management';
@@ -278,6 +278,21 @@ describe('logout and origin checks', () => {
     expect(res.status).toBe(303);
     expect(res.headers.get('location')).toBe(`${CONTENT}/auth/clear`);
     expect(cookies(res).artifactory_session).toContain('Max-Age=0');
+  });
+
+  test.each([['mock'], ['google']] as const)('in %s mode the signed-out page needs no session and does not start a login', async (mode) => {
+    const google = fakeGoogle();
+    const authUrl = vi.spyOn(google, 'authUrl');
+    const { app } = mode === 'google'
+      ? await setup({ authMode: 'google', googleClientId: 'id', googleClientSecret: 'secret' }, google)
+      : await setup();
+    const res = await app.request('/auth/signed-out');
+    expect(res.status).toBe(200);
+    const text = await res.text();
+    expect(text).toContain('Signed out.');
+    expect(text).toMatch(/<a href="\/auth\/login">Sign in<\/a>/);
+    expect(res.headers.getSetCookie()).toEqual([]);
+    expect(authUrl).not.toHaveBeenCalled();
   });
 
   test.each([['foreign', 'http://evil.example'], ['missing', null]])('POST with a %s Origin returns 403', async (_, origin) => {
