@@ -25,8 +25,7 @@ const PLACEHOLDER_WORDS = ['change-me', 'example'];
 /** A host name, optionally with a leading `*.` wildcard; nothing that could add a CSP token. */
 const CDN_HOST = /^(\*\.)?[a-z0-9-]+(\.[a-z0-9-]+)*$/i;
 const DEFAULT_CDN_ALLOWLIST = [
-  'cdn.jsdelivr.net', 'unpkg.com', 'cdnjs.cloudflare.com',
-  'esm.sh', 'fonts.googleapis.com', 'fonts.gstatic.com',
+  'cdnjs.cloudflare.com', 'fonts.googleapis.com', 'fonts.gstatic.com',
 ];
 
 function splitList(value: string | undefined): string[] {

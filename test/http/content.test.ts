@@ -149,6 +149,13 @@ describe('pages and files', () => {
     );
   });
 
+  test('the default policy names none of the npm-wide CDN hosts', async () => {
+    const res = await get(`/a/${(await page()).id}/`);
+    const csp = res.headers.get('content-security-policy') ?? '';
+    expect(csp).toContain('https://cdnjs.cloudflare.com');
+    for (const host of ['cdn.jsdelivr.net', 'unpkg.com', 'esm.sh']) expect(csp).not.toContain(host);
+  });
+
   test('injects into a page with no head or html element', async () => {
     const a = await page('<h1>hi</h1>');
     const text = await (await get(`/a/${a.id}/`)).text();
