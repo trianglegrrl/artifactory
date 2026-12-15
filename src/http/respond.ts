@@ -1,0 +1,39 @@
+import type { Context, MiddlewareHandler } from 'hono';
+import { ZodError } from 'zod';
+import { AuthError, ConflictError, NotFoundError, ValidationError } from '../core/errors';
+import { ForbiddenError } from './machine-auth';
+
+type Status = 200 | 400 | 401 | 403 | 404 | 409 | 500;
+
+export function ok<T>(c: Context, data: T): Response {
+  return c.json({ success: true, data, error: null }, 200);
+}
+
+export function fail(c: Context, status: Exclude<Status, 200>, error: string): Response {
+  return c.json({ success: false, data: null, error }, status);
+}
+
+function zodMessage(err: ZodError): string {
+  const issue = err.issues[0];
+  const field = issue?.path.join('.') || 'body';
+  return `Invalid ${field}: ${issue?.message ?? 'invalid value'}.`;
+}
+
+/** Maps a thrown error to an envelope response; unknown errors are logged and hidden. */
+export function errorResponse(c: Context, err: unknown): Response {
+  if (err instanceof ZodError) return fail(c, 400, zodMessage(err));
+  if (err instanceof ValidationError) return fail(c, 400, err.message);
+  if (err instanceof ForbiddenError) return fail(c, 403, err.message);
+  if (err instanceof AuthError) return fail(c, 401, err.message);
+  if (err instanceof NotFoundError) return fail(c, 404, err.message);
+  if (err instanceof ConflictError) return fail(c, 409, err.message);
+  console.error('Unhandled error:', err);
+  return fail(c, 500, 'Internal error');
+}
+
+/** Sets the headers every management response carries; sets no CORS header. */
+export const securityHeaders: MiddlewareHandler = async (c, next) => {
+  c.header('X-Content-Type-Options', 'nosniff');
+  c.header('Cross-Origin-Resource-Policy', 'same-origin');
+  await next();
+};
