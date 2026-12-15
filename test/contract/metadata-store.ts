@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, test } from 'vitest';
-import { ConflictError } from '../../src/core/errors';
+import { ConflictError, ValidationError } from '../../src/core/errors';
 import type { Artifact, FileRow, MetadataStore, Version } from '../../src/core/types';
 
 const T0 = '2026-01-01T00:00:00.000Z';
@@ -70,6 +70,23 @@ export function describeMetadataStore(name: string, make: () => Promise<Metadata
       ).rejects.toBeInstanceOf(ConflictError);
       expect((await store.getArtifact('a1'))?.title).toBe('Title a1');
       expect((await store.listFiles('a1', 1)).map((f) => f.path)).toEqual(['index.html']);
+    });
+
+    test('a duplicate path in one createVersion call is rejected as invalid, not as a version conflict', async () => {
+      const files = [file('a1', 'index.html', 'h1'), file('a1', 'index.html', 'h2')];
+      const err = await store.createVersion(artifact('a1'), version('a1'), files).catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(ValidationError);
+      expect((err as Error).message).not.toMatch(/already exists/);
+      expect(await store.getArtifact('a1')).toBeNull();
+      expect(await store.listVersions('a1')).toEqual([]);
+    });
+
+    test('a non-unique constraint failure is not reported as a conflict', async () => {
+      const bad = { ...artifact('a1'), title: null as unknown as string };
+      const err = await store.createVersion(bad, version('a1'), []).catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(Error);
+      expect(err).not.toBeInstanceOf(ConflictError);
+      expect(await store.listVersions('a1')).toEqual([]);
     });
 
     test('listArtifacts filters by project and returns newest first', async () => {
