@@ -60,7 +60,7 @@ Artifactory reads these settings from environment variables on Node and from Wra
 | `ALLOWED_ACCOUNTS` | Required | Comma-separated accounts that machines may act for. An agent names its account on every call. |
 | `SESSION_SECRET` | Required, 32 characters or more | Key that signs session cookies and sign-in codes. A value containing `change-me` or `example`, in any case, is rejected. |
 | `MACHINE_SECRETS` | Required | Comma-separated `name:secret` pairs, one per machine. Each secret has 32 characters or more, and names and secrets must be unique. A secret cannot contain a comma, and a secret containing `change-me` or `example` is rejected. |
-| `CDN_ALLOWLIST` | `cdn.jsdelivr.net`, `unpkg.com`, `cdnjs.cloudflare.com`, `esm.sh`, `fonts.googleapis.com`, `fonts.gstatic.com` | Comma-separated hosts that pages may load scripts, styles, fonts, and images from. Setting it replaces the whole default list. Each entry must be a host name, optionally starting with `*.`; anything else stops startup. |
+| `CDN_ALLOWLIST` | `cdnjs.cloudflare.com`, `fonts.googleapis.com`, `fonts.gstatic.com` | Comma-separated hosts that pages may load scripts, styles, fonts, and images from. Setting it replaces the whole default list. The default leaves out hosts that serve all of npm (jsDelivr, unpkg, esm.sh); agents ship those libraries as files in the artifact. Each entry must be a host name, optionally starting with `*.`; anything else stops startup. |
 | `DATA_DIR` | Node only; required | Directory for the metadata database, artifact files, and shared databases. The server creates it. |
 | `HOST` | Node only; `127.0.0.1` | Address both listeners bind to. |
 | `PORT` | Node only; `8787` | Port of the management app. |
@@ -202,7 +202,7 @@ The root is the git top-level directory, or the working directory outside a repo
 
 ## How agents use it
 
-This section lists the MCP tools and points to the skills that teach agents to use them. Every tool takes `account`. Tools that write also take `hostname` and `directory`.
+This section lists the MCP tools and points to the skills that teach agents to use them. Pages cannot load libraries from jsDelivr, unpkg, or esm.sh; the `artifactory` skill tells agents to download a pinned library into a `vendor/` folder and publish it with the artifact through the curl upload. Every tool takes `account`. Tools that write also take `hostname` and `directory`.
 
 | Tool | Purpose |
 |---|---|
@@ -252,7 +252,7 @@ This section states who can reach what and the limits you decide on.
 
 **Limits you decide on.**
 
-- A script in a page can, while you have the page open, read every artifact on the content origin and read, write, and drop tables in every project's database. That script may come from a malicious page or from any allowlisted CDN host. `cdn.jsdelivr.net`, `unpkg.com`, and `esm.sh` serve any package published to npm, so with the default list a page can load any script anyone has published there, not only a script from a compromised CDN. It can send that data out by navigating the browser to another site. The content policy blocks fetches and form posts to other hosts, but no browser policy blocks navigation. Such a script cannot reach the management API, your session, or machine secrets. Narrow `CDN_ALLOWLIST` to the hosts you use, and publish only pages you trust.
+- A script in a page can, while you have the page open, read every artifact on the content origin and read, write, and drop tables in every project's database. That script may come from a malicious page. The default allowlist no longer includes hosts that serve all of npm, but a script can still reach a page if an agent ships it in the artifact, if a library on cdnjs is compromised, or if you add a host with `CDN_ALLOWLIST`. It can send that data out by navigating the browser to another site. The content policy blocks fetches and form posts to other hosts, but no browser policy blocks navigation. Such a script cannot reach the management API, your session, or machine secrets. Narrow `CDN_ALLOWLIST` to the hosts you use, review the libraries an artifact ships, and publish only pages you trust.
 - On a tailnet, the two origins are two ports on one hostname, and browsers share cookies across ports. The cookies are HttpOnly, the API accepts only machine secrets, management pages cannot be read cross-origin, and POSTs check the `Origin` header. Two unrelated hostnames, which Cloudflare allows, separate the origins more strongly. Hostnames that share a parent domain are same-site.
 - Logging out clears the browser's session and content cookies. A copied session token stays valid until it expires, seven days after sign-in. Removing an email from `ALLOWED_EMAILS` revokes its sessions at once. Changing `SESSION_SECRET` ends every session.
 - Queries run inline on the Node server, with no timeout. A runaway query can stall the server until it finishes.

@@ -71,7 +71,7 @@ Other tools: `artifact_list` (pass `project` to narrow it; it leaves out file li
 
 ## Large or binary files: upload with curl
 
-For binary files, or any file over 1 MB, use the REST multipart upload instead of inline content. The server URL and machine secret are in the `ARTIFACTORY_URL` and `ARTIFACTORY_SECRET` environment variables. Feed the authorization header to curl on stdin with `-H @-`, as below, so the secret never appears in any process's arguments; never echo it, print it, or write it into a file or a command's output. Never run this command with `curl -v`, `--trace`, or `set -x`: each one prints the secret.
+For binary files, any file over 1 MB, or vendored libraries (see "Libraries and fonts"), use the REST multipart upload instead of inline content. The server URL and machine secret are in the `ARTIFACTORY_URL` and `ARTIFACTORY_SECRET` environment variables. Feed the authorization header to curl on stdin with `-H @-`, as below, so the secret never appears in any process's arguments; never echo it, print it, or write it into a file or a command's output. Never run this command with `curl -v`, `--trace`, or `set -x`: each one prints the secret.
 
 ```sh
 printf 'Authorization: Bearer %s\n' "$ARTIFACTORY_SECRET" | curl -sS -X POST "$ARTIFACTORY_URL/api/artifacts/upload" \
@@ -79,18 +79,34 @@ printf 'Authorization: Bearer %s\n' "$ARTIFACTORY_SECRET" | curl -sS -X POST "$A
   -H "X-Artifactory-Account: you@example.com" \
   -H "X-Artifactory-Hostname: $(hostname)" \
   -H "X-Artifactory-Directory: $(git rev-parse --show-toplevel)" \
-  --form-string 'meta={"project":"my-app","title":"Demo video","artifact_id":"k3v9x2m7q1ab","base_version":5}' \
+  --form-string 'meta={"project":"my-app","create_project":true,"title":"Demo video"}' \
   -F 'index.html=@dist/index.html' \
-  -F 'media/demo.mp4=@out/demo.mp4'
+  -F 'media/demo.mp4=@out/demo.mp4' \
+  -F 'vendor/chart.umd.js=@vendor/chart.umd.js'
 ```
+
+To publish a later version, use the same command with `artifact_id` and `base_version` in `meta` (for example `{"project":"my-app","artifact_id":"k3v9x2m7q1ab","base_version":5}`) and send only the files that changed.
 
 The `meta` field takes the same fields as `artifact_publish` except `files`. Each other part is one file, and its field name is the file's path in the artifact. The response is `{ "success": true, "data": { ... "url": ... }, "error": null }`. Limits: 10 MB per file and 50 MB per publish.
 
-## What a page may load
+## Libraries and fonts
 
-Pages are served with a strict content security policy. A page may load scripts, styles, fonts, and images only from its own files and from these hosts:
+A page may load scripts, styles, fonts, and images only from its own files and from `cdnjs.cloudflare.com`, `fonts.googleapis.com`, and `fonts.gstatic.com`. Every other host is blocked, including jsDelivr, unpkg, and esm.sh. A page also cannot fetch data from other hosts. Bundle data into the artifact's own files, or keep it in a project database (see the `artifactory-database` skill).
 
-- cdn.jsdelivr.net, unpkg.com, cdnjs.cloudflare.com, esm.sh
-- fonts.googleapis.com, fonts.gstatic.com
+Prefer shipping a library with the artifact:
 
-A page cannot fetch or connect to any other host. Bundle data into the artifact's own files, or keep it in a project database (see the `artifactory-database` skill), instead of fetching it from elsewhere.
+1. Download a pinned, exact version into a `vendor/` folder next to `index.html`. Confirm the version exists first (`npm view chart.js version` prints the latest).
+   ```sh
+   mkdir -p vendor && curl -fsSL https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.js -o vendor/chart.umd.js
+   ```
+2. Reference it with a relative path: `<script src="vendor/chart.umd.js"></script>`.
+3. Choose a single-file build, a UMD or bundled ESM file from the package's `dist/`. A module that imports other files from a CDN fails, because those imports are blocked. If a package has no single-file build, bundle it locally (for example `npx esbuild --bundle`) and ship the output.
+4. Publish library files with the curl upload, not inline through the MCP tool, so their contents never pass through the conversation. Add each vendored file as one more part; the part's field name is its path:
+   ```sh
+   -F 'index.html=@dist/index.html' \
+   -F 'vendor/chart.umd.js=@vendor/chart.umd.js'
+   ```
+5. Add a line per library to `vendor/VERSIONS.txt` in the artifact: name, exact version, and source URL.
+6. On later versions, leave unchanged vendor files out of the publish. The server carries them forward, and identical files are stored once across all artifacts.
+
+Fonts: use system fonts, load Google Fonts, or ship `.woff2` files in the artifact and reference them from your CSS.
