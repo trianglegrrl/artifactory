@@ -8,7 +8,7 @@ import { describeDatabaseEngine } from '../contract/database-engine';
 describeDatabaseEngine('cloudflare durable object', async () => {
   await reset();
   return openDurableEngine(env.SHARED_DB);
-});
+}, { exactLargeIntegers: false });
 
 describe('durable engine id validation', () => {
   const bad = ['../x', 'A1', 'a-b', '', 'a.b', 'a/b'];

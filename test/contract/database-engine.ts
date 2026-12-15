@@ -2,7 +2,15 @@ import { beforeEach, describe, expect, test } from 'vitest';
 import { ConflictError, NotFoundError, ValidationError } from '../../src/core/errors';
 import type { DatabaseEngine } from '../../src/core/types';
 
-export function describeDatabaseEngine(name: string, make: () => Promise<DatabaseEngine>): void {
+export type EngineContractOptions = {
+  /** False on runtimes that return integers beyond Number.MAX_SAFE_INTEGER as rounded numbers. Defaults to true. */
+  exactLargeIntegers?: boolean;
+};
+
+export function describeDatabaseEngine(
+  name: string, make: () => Promise<DatabaseEngine>, opts: EngineContractOptions = {},
+): void {
+  const exactLargeIntegers = opts.exactLargeIntegers ?? true;
   describe(`DatabaseEngine contract: ${name}`, () => {
     let e: DatabaseEngine;
 
@@ -138,14 +146,25 @@ export function describeDatabaseEngine(name: string, make: () => Promise<Databas
       await expect(e.exec('d1', [{ sql: 'SELECT $a(--)' }])).rejects.toBeInstanceOf(ValidationError);
     });
 
-    test('returns JSON-safe integers and keeps blobs as bytes', async () => {
+    test('returns safe integers as numbers and keeps blobs as bytes', async () => {
       await e.create('d1');
-      const [s] = await e.exec('d1', [
-        { sql: 'SELECT 9007199254740993 AS big, 5 AS small, x\'0102\' AS b' },
-      ]);
-      expect(s.rows[0][0]).toBe('9007199254740993');
-      expect(s.rows[0][1]).toBe(5);
-      expect(Array.from(s.rows[0][2] as Uint8Array)).toEqual([1, 2]);
+      const [s] = await e.exec('d1', [{ sql: 'SELECT 5 AS small, x\'0102\' AS b' }]);
+      expect(s.rows[0][0]).toBe(5);
+      expect(Array.from(s.rows[0][1] as Uint8Array)).toEqual([1, 2]);
     });
+
+    if (exactLargeIntegers) {
+      test('returns integers beyond the safe range as strings', async () => {
+        await e.create('d1');
+        const [s] = await e.exec('d1', [{ sql: 'SELECT 9007199254740993 AS big' }]);
+        expect(s.rows[0][0]).toBe('9007199254740993');
+      });
+    } else {
+      test('returns integers beyond the safe range as numbers', async () => {
+        await e.create('d1');
+        const [s] = await e.exec('d1', [{ sql: 'SELECT 9007199254740993 AS big' }]);
+        expect(typeof s.rows[0][0]).toBe('number');
+      });
+    }
   });
 }

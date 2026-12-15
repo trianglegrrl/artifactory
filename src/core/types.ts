@@ -100,6 +100,10 @@ export interface BlobStore {
 
 export type Statement = { sql: string; params?: unknown[] };
 
+/**
+ * Integers beyond Number.MAX_SAFE_INTEGER come back as strings on Node and as rounded numbers on
+ * Cloudflare; store such values as TEXT.
+ */
 export type StatementResult = {
   columns: string[];
   rows: unknown[][];
