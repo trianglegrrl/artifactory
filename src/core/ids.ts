@@ -52,4 +52,7 @@ export function checkFilePath(p: string): void {
   if (p.split('/').some((seg) => seg === '' || seg === '.' || seg === '..')) {
     throw new ValidationError(`File path ${shown} must not contain empty, "." or ".." segments.`);
   }
+  if (p.split('/')[0] === 'v') {
+    throw new ValidationError(`File path ${shown} must not be "v" or start with "v/"; the version route /a/<id>/v/<n>/ would shadow it.`);
+  }
 }

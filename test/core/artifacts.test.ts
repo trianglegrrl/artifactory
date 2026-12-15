@@ -59,6 +59,23 @@ describe('publish', () => {
     expect((await meta.getProject('p'))?.name).toBe('p');
   });
 
+  test.each([
+    ['title', { title: 't'.repeat(201) }, /title.*200/],
+    ['description', { description: 'd'.repeat(2001) }, /description.*2,000/],
+    ['label', { label: 'l'.repeat(101) }, /label.*100/],
+  ])('rejects a %s over its length limit', async (_field, extra, message) => {
+    const input = { project: 'p', createProject: true, title: 'T', files: [html('index.html', 'x')], ...extra };
+    await expect(svc.publish(actor, input)).rejects.toThrow(message);
+    await expect(svc.publish(actor, input)).rejects.toBeInstanceOf(ValidationError);
+  });
+
+  test('an edit rejects a label over 100 characters', async () => {
+    const a = await first();
+    await expect(svc.edit(actor, {
+      artifactId: a.id, path: 'index.html', edits: [{ oldStr: 'a', newStr: 'b' }], baseVersion: 1, label: 'l'.repeat(101),
+    })).rejects.toThrow(/label.*100/);
+  });
+
   test('an unknown project fails and lists existing projects', async () => {
     await first();
     await expect(svc.publish(actor, { project: 'zzz', title: 'T', files: [html('index.html', 'x')] }))

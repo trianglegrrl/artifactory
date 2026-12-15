@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { TEXT_LIMITS } from '../core/artifacts';
 import { ValidationError } from '../core/errors';
 import type { EditInput, FileInput, PublishInput } from '../core/service';
 
@@ -18,14 +19,15 @@ const fileSchema = z.strictObject({
 });
 
 const forceField = z.boolean().optional().describe('Overwrite even when base_version is stale. Prefer reading and merging.');
-const labelField = z.string().optional().describe('Short note naming this version.');
+const labelField = z.string().max(TEXT_LIMITS.label).optional().describe('Short note naming this version, up to 100 characters.');
 
 const metaFields = {
   project: z.string().describe('Project slug the artifact belongs to.'),
   artifact_id: z.string().optional().describe('Artifact to update; leave out to create a new artifact.'),
   create_project: z.boolean().optional().describe('Create the project if it does not exist.'),
-  title: z.string().optional().describe('Artifact title shown in the gallery.'),
-  description: z.string().optional().describe('One-sentence summary of the artifact.'),
+  title: z.string().max(TEXT_LIMITS.title).optional().describe('Artifact title shown in the gallery, up to 200 characters.'),
+  description: z.string().max(TEXT_LIMITS.description).optional()
+    .describe('One-sentence summary of the artifact, up to 2,000 characters.'),
   label: labelField,
   base_version: z.number().int().optional().describe('Version you last read; required with artifact_id.'),
   force: forceField,

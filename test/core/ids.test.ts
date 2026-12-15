@@ -29,6 +29,14 @@ describe('ids', () => {
     }
   });
 
+  test.each(['v', 'v/index.html', 'v/1/a.js'])('checkFilePath rejects %j, which the version route shadows', (bad) => {
+    expect(() => checkFilePath(bad)).toThrow(/version/);
+  });
+  test('checkFilePath accepts names that only start with v', () => {
+    expect(() => checkFilePath('vendor/a.js')).not.toThrow();
+    expect(() => checkFilePath('a/v/b.js')).not.toThrow();
+    expect(() => checkFilePath('v.html')).not.toThrow();
+  });
   test('checkFilePath accepts relative paths', () => {
     expect(() => checkFilePath('index.html')).not.toThrow();
     expect(() => checkFilePath('img/a.png')).not.toThrow();

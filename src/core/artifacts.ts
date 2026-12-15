@@ -25,6 +25,9 @@ export type ArtifactView = ArtifactSummary & {
   files: { path: string; contentType: string; size: number }[];
 };
 
+/** Longest title, description, and label, in characters. */
+export const TEXT_LIMITS = { title: 200, description: 2000, label: 100 } as const;
+
 export type PublishInput = {
   artifactId?: string; project: string; createProject?: boolean; title?: string; description?: string;
   label?: string; baseVersion?: number; force?: boolean; files: FileInput[];
@@ -110,6 +113,16 @@ function checkTitle(title: string | undefined, required: boolean): void {
   }
 }
 
+function checkTextLengths(input: { title?: string; description?: string; label?: string }): void {
+  for (const field of ['title', 'description', 'label'] as const) {
+    const value = input[field];
+    const max = TEXT_LIMITS[field];
+    if (value !== undefined && value.length > max) {
+      throw new ValidationError(`The ${field} is ${value.length} characters; the limit is ${max.toLocaleString('en-US')}.`);
+    }
+  }
+}
+
 function checkHasIndex(files: readonly StoredFile[]): void {
   if (!files.some((f) => f.path === 'index.html')) {
     throw new ValidationError('Every version needs an index.html file; this publish would leave none.');
@@ -139,6 +152,7 @@ async function writeVersion(
 }
 
 async function publishAs(d: ArtifactDeps, actor: Actor, input: PublishInput, action: AuditAction): Promise<ArtifactView> {
+  checkTextLengths(input);
   validateFileInputs(input.files);
   checkProjectSlug(input.project);
   const existing = input.artifactId === undefined ? null : await requireArtifact(d, input.artifactId);
@@ -179,6 +193,7 @@ async function readBlob(d: ArtifactDeps, row: FileRow): Promise<Uint8Array> {
 
 export async function edit(d: ArtifactDeps, actor: Actor, input: EditInput): Promise<ArtifactView> {
   if (input.edits.length === 0) throw new ValidationError('An edit needs at least one replacement.');
+  checkTextLengths(input);
   const artifact = await requireArtifact(d, input.artifactId);
   await checkBase(d, artifact, input);
   const row = (await d.meta.listFiles(artifact.id, artifact.currentVersion)).find((f) => f.path === input.path);

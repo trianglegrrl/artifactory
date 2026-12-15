@@ -61,8 +61,6 @@ export const limitBody = bodyLimit({
 });
 
 function artifactRoutes(api: Hono<Env>, { service }: AppDeps): void {
-  api.use('/artifacts', limitBody);
-  api.use('/artifacts/upload', limitBody);
   api.post('/artifacts', async (c) => {
     const body = publishSchema.parse(await jsonBody(c));
     return ok(c, await service.publish(c.get('actor'), toPublishInput(body, decodeFiles(body.files))));
@@ -109,7 +107,7 @@ function databaseRoutes(api: Hono<Env>, { service }: AppDeps): void {
     ok(c, await service.dbSchema(c.req.param('project'), c.req.param('name'))));
 }
 
-/** Every route runs machine authentication first; there is no unauthenticated route here. */
+/** Every route runs machine authentication first, then the body limit; there is no unauthenticated route here. */
 export function apiRoutes(deps: AppDeps): Hono<Env> {
   const api = new Hono<Env>();
   api.use('*', async (c, next) => {
@@ -120,6 +118,7 @@ export function apiRoutes(deps: AppDeps): Hono<Env> {
     ));
     await next();
   });
+  api.use('*', limitBody);
   artifactRoutes(api, deps);
   databaseRoutes(api, deps);
   return api;
