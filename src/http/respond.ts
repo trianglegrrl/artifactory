@@ -45,3 +45,18 @@ export const securityHeaders: MiddlewareHandler = async (c, next) => {
   c.header('Referrer-Policy', 'no-referrer');
   await next();
 };
+
+/**
+ * Adds a strict Content-Security-Policy to HTML responses. form-action also lists the content
+ * origin because Chrome applies it to redirects, and Log out redirects there.
+ */
+export function htmlPolicy(contentUrl: string): MiddlewareHandler {
+  const policy = [
+    "default-src 'none'", "style-src 'unsafe-inline'", `form-action 'self' ${new URL(contentUrl).origin}`,
+    "base-uri 'none'", "frame-ancestors 'none'", "script-src 'unsafe-inline'",
+  ].join('; ');
+  return async (c, next) => {
+    await next();
+    if (c.res.headers.get('content-type')?.startsWith('text/html')) c.header('Content-Security-Policy', policy);
+  };
+}
