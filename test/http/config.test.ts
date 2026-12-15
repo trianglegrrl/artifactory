@@ -15,7 +15,7 @@ test('parses lists and machine secrets', () => {
   const c = loadConfig(good);
   expect(c.allowedEmails).toEqual(['a@x.com', 'b@x.com']);
   expect(c.machines).toEqual([{ name: 'laptop', secret: COLON_SECRET }, { name: 'desk', secret: S2 }]);
-  expect(c.cdnAllowlist).toContain('cdn.jsdelivr.net');
+  expect(c.cdnAllowlist).toContain('cdnjs.cloudflare.com');
 });
 test('names every missing value', () => {
   expect(() => loadConfig({})).toThrow(/BASE_URL.*CONTENT_URL.*ALLOWED_EMAILS/s);
@@ -32,10 +32,9 @@ test('rejects a short session secret', () => {
 test('rejects equal origins', () => {
   expect(() => loadConfig({ ...good, CONTENT_URL: good.BASE_URL })).toThrow(/differ/);
 });
-test('defaults the CDN allowlist to the six known hosts', () => {
+test('defaults the CDN allowlist to cdnjs and the two Google font hosts', () => {
   expect(loadConfig(good).cdnAllowlist).toEqual([
-    'cdn.jsdelivr.net', 'unpkg.com', 'cdnjs.cloudflare.com',
-    'esm.sh', 'fonts.googleapis.com', 'fonts.gstatic.com',
+    'cdnjs.cloudflare.com', 'fonts.googleapis.com', 'fonts.gstatic.com',
   ]);
 });
 test('CDN_ALLOWLIST replaces the default list', () => {
