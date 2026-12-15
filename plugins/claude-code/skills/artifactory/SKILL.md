@@ -5,29 +5,34 @@ description: Publish HTML pages (reports, dashboards, diagrams, prototypes) to t
 
 # Publishing artifacts to Artifactory
 
-Artifactory hosts HTML artifacts. Each artifact belongs to a project, has numbered versions, and has a URL that people on the team open in a browser. You reach it through the `artifactory` MCP tools.
+Artifactory hosts HTML artifacts. Each belongs to a project, has numbered versions, and has a URL that the team opens in a browser. Use the `artifactory` MCP tools.
 
-In Codex, the plugin brings only these skills and a hook; the server is registered once per machine with `codex mcp add artifactory --url "$ARTIFACTORY_URL/mcp" --bearer-token-env-var ARTIFACTORY_SECRET`. If the Artifactory tools are missing, ask the user to run that command and restart Codex.
+Publish a table, chart, diagram, long report, or anything meant for other readers. Answer in the terminal when the user wants a quick answer.
 
-Publish when the work would be clearer as a page (a table, chart, diagram, or long report) or when it is meant for other people to read. Answer in the terminal when the user only wants a quick answer.
+**Tools missing?**
+- Claude Code: check that `ARTIFACTORY_URL` and `ARTIFACTORY_SECRET` are set (never print the secret), then have the user look at `/mcp`. If the built-in `claude-artifacts` server is listed there, it publishes to claude.ai, not here; `"enableArtifact": false` in `~/.claude/settings.json`, or in the project's `.claude/settings.local.json`, turns it off from the next session.
+- Codex: the plugin brings only the skills and a hook. Ask the user to run this once per machine and restart Codex: `codex mcp add artifactory --url "$ARTIFACTORY_URL/mcp" --bearer-token-env-var ARTIFACTORY_SECRET`.
 
 ## Before the first call
 
-1. **Account.** Every tool call passes `account`: the email of the account you are logged in as.
-   - Claude Code: run `claude auth status` and use the `email` field of its JSON output. Run it again after the user switches accounts with `/login`, and whenever you are unsure; do not rely on an email you remember from earlier in the session.
-   - Codex: `codex login status` names the login method but not the email. Read the email from the ID token Codex stores, printing nothing else:
+1. **`account`** (every call): the email you are logged in as.
+   - Claude Code: the `email` field of `claude auth status`. Run it again after a `/login` and whenever you are unsure; do not trust an email from earlier in the session.
+   - Codex: `codex login status` omits the email. Read it from the stored ID token, printing nothing else:
      ```sh
      node -e 'const p=require("path"),f=p.join(process.env.CODEX_HOME||p.join(require("os").homedir(),".codex"),"auth.json");const t=JSON.parse(require("fs").readFileSync(f,"utf8")).tokens.id_token;console.log(JSON.parse(Buffer.from(t.split(".")[1],"base64url")).email)'
      ```
-     Never print `auth.json` or any token. If the command fails, ask the user which email to use.
-2. **Hostname.** Writing calls also pass `hostname`, the output of the `hostname` command.
-3. **Project root.** The project root is the output of `git rev-parse --show-toplevel`, or the working directory outside a git repository. Writing calls pass it as `directory`.
-4. **Project.** Read `.artifactory.json` at the project root; its `project` field is the project slug. A hook creates this file before the first Artifactory call (in Codex, only once the user has trusted the plugin's hooks). If the file is missing, create it yourself: `{ "project": "<slug>" }`, where the slug is the name of the main checkout's directory (in a worktree, the parent directory of `git rev-parse --path-format=absolute --git-common-dir`), lower-cased, with every run of characters other than a-z and 0-9 replaced by `-`, leading and trailing `-` removed, then cut to 63 characters, then remove any `-` left at the end; use `project` if nothing is left.
-5. **Reuse projects.** Call `project_list`. If the project already exists under a slightly different name (`my-app` versus `myapp`), edit `.artifactory.json` to use the existing name instead of creating a near-duplicate.
+     Never print `auth.json` or a token. If the command fails, ask the user.
+2. **`hostname`** (writes): the output of `hostname`.
+3. **`directory`** (writes): the project root, from `git rev-parse --show-toplevel`, or the working directory outside a repository.
+4. **`project`**: the `project` field of `.artifactory.json` at the project root. A hook creates the file before the first call (in Codex, only once the user trusts the plugin's hooks). If it is missing, write `{ "project": "<slug>" }`. To make the slug:
+   - Take the name of the main checkout's directory. In a worktree, that is the parent of `git rev-parse --path-format=absolute --git-common-dir`.
+   - Lower-case it, replace each run of characters other than a-z and 0-9 with `-`, and trim `-` from both ends.
+   - Cut it to 63 characters and trim any final `-`. If nothing is left, use `project`.
+5. **Reuse projects.** Call `project_list`. If the project exists under a similar name (`my-app`, `myapp`), put that name in `.artifactory.json` instead of creating a near-duplicate.
 
-## Publish a new artifact
+## Publish
 
-Every version must contain `index.html`. File content is inline text by default; for binary content pass base64 with `encoding: "base64"`.
+Every version needs an `index.html`. Content is inline text; for binary content, pass base64 with `encoding: "base64"`.
 
 ```json
 artifact_publish {
@@ -41,11 +46,11 @@ artifact_publish {
 }
 ```
 
-Pass `create_project: true` only when `project_list` showed the project does not exist yet. The result carries `id`, `currentVersion`, and `url`. Give the user the `url`; it is the link to the page.
+Pass `create_project: true` only when `project_list` lacks the project. The result has `id`, `currentVersion`, and `url`; give the user the `url`.
 
-## Update an artifact
+## Update
 
-Pass `artifact_id` and `base_version`, the version you last read. List only the files that change; files you leave out carry over. Set `content` to `null` to remove a file.
+Pass `artifact_id` and `base_version`, the version you last read. List only changed files; the rest carry over. Set `content` to `null` to remove a file.
 
 ```json
 artifact_publish {
@@ -55,7 +60,7 @@ artifact_publish {
 }
 ```
 
-For a small text change, use `artifact_edit` instead of republishing the file. Each `old_str` must occur exactly once in the file.
+For a small text change, use `artifact_edit`. Each `old_str` must occur exactly once in the file.
 
 ```json
 artifact_edit {
@@ -65,13 +70,19 @@ artifact_edit {
 }
 ```
 
-**On a conflict error,** someone else published since your base version. Call `artifact_read` with `paths: ["index.html"]` (and any other files you changed), merge your changes into the current text, and publish again with the new `base_version`. Never pass `force: true` unless the user tells you to discard the other version.
+**On a conflict,** someone published after your base version. Call `artifact_read` with `paths` naming the files you changed, merge your changes into the current text, and publish with the new `base_version`. Pass `force: true` only when the user tells you to discard the other version.
 
-Other tools: `artifact_list` (pass `project` to narrow it; it leaves out file lists, so use `artifact_read` for those), `artifact_versions` (who published each version, from where, and when), and `artifact_delete` (only when the user asks to remove an artifact).
+## Find, inspect, delete
 
-## Large or binary files: upload with curl
+- `artifact_list`: filter by `project`, `q` (words in the title or description), `author`, `updated_since`, and `updated_before`. It returns `{ artifacts, nextCursor }`; pass `nextCursor` as `cursor` for the next page. It omits file lists, which `artifact_read` returns.
+- `artifact_versions`: who published each version, from where, and when.
+- `artifact_delete`: only when the user asks to remove an artifact.
 
-For binary files, any file over 1 MB, or vendored libraries (see "Libraries and fonts"), use the REST multipart upload instead of inline content. The server URL and machine secret are in the `ARTIFACTORY_URL` and `ARTIFACTORY_SECRET` environment variables. Feed the authorization header to curl on stdin with `-H @-`, as below, so the secret never appears in any process's arguments; never echo it, print it, or write it into a file or a command's output. Never run this command with `curl -v`, `--trace`, or `set -x`: each one prints the secret.
+## Upload large or binary files with curl
+
+Use the REST upload for binary files, files over 1 MB, and vendored libraries. Limits: 10 MB per file, 50 MB per publish.
+
+The server URL and machine secret are in `ARTIFACTORY_URL` and `ARTIFACTORY_SECRET`. Protect the secret: pass the header on stdin with `-H @-`, as below, so it appears in no process's arguments. Never echo it, print it, or write it to a file, and never add `curl -v`, `--trace`, or `set -x`, which print it.
 
 ```sh
 printf 'Authorization: Bearer %s\n' "$ARTIFACTORY_SECRET" | curl -sS -X POST "$ARTIFACTORY_URL/api/artifacts/upload" \
@@ -85,28 +96,22 @@ printf 'Authorization: Bearer %s\n' "$ARTIFACTORY_SECRET" | curl -sS -X POST "$A
   -F 'vendor/chart.umd.js=@vendor/chart.umd.js'
 ```
 
-To publish a later version, use the same command with `artifact_id` and `base_version` in `meta` (for example `{"project":"my-app","artifact_id":"k3v9x2m7q1ab","base_version":5}`) and send only the files that changed.
+`meta` takes the fields of `artifact_publish` except `files`. Every other part is a file, named by its path in the artifact. To update, add `artifact_id` and `base_version` to `meta` (`{"project":"my-app","artifact_id":"k3v9x2m7q1ab","base_version":5}`) and send only changed files. The response is `{ "success": true, "data": { ... "url": ... }, "error": null }`.
 
-The `meta` field takes the same fields as `artifact_publish` except `files`. Each other part is one file, and its field name is the file's path in the artifact. The response is `{ "success": true, "data": { ... "url": ... }, "error": null }`. Limits: 10 MB per file and 50 MB per publish.
+## Libraries, fonts, and data
 
-## Libraries and fonts
+A page loads scripts, styles, fonts, and images only from its own files, `cdnjs.cloudflare.com`, `fonts.googleapis.com`, and `fonts.gstatic.com`. Every other host is blocked, including jsDelivr, unpkg, and esm.sh, and a page cannot fetch data from other hosts. Put data in the artifact's files or in a project database (see the `artifactory-database` skill).
 
-A page may load scripts, styles, fonts, and images only from its own files and from `cdnjs.cloudflare.com`, `fonts.googleapis.com`, and `fonts.gstatic.com`. Every other host is blocked, including jsDelivr, unpkg, and esm.sh. A page also cannot fetch data from other hosts. Bundle data into the artifact's own files, or keep it in a project database (see the `artifactory-database` skill).
+Prefer to ship a library with the artifact:
 
-Prefer shipping a library with the artifact:
-
-1. Download a pinned, exact version into a `vendor/` folder next to `index.html`. Confirm the version exists first (`npm view chart.js version` prints the latest).
+1. Pick a single-file build from the package's `dist/` (UMD or bundled ESM); a module that imports from a CDN fails. If there is none, bundle one locally (`npx esbuild --bundle`).
+2. Confirm that the version exists (`npm view chart.js version` prints the latest), then download that exact version into `vendor/`, next to `index.html`.
    ```sh
    mkdir -p vendor && curl -fsSL https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.js -o vendor/chart.umd.js
    ```
-2. Reference it with a relative path: `<script src="vendor/chart.umd.js"></script>`.
-3. Choose a single-file build, a UMD or bundled ESM file from the package's `dist/`. A module that imports other files from a CDN fails, because those imports are blocked. If a package has no single-file build, bundle it locally (for example `npx esbuild --bundle`) and ship the output.
-4. Publish library files with the curl upload, not inline through the MCP tool, so their contents never pass through the conversation. Add each vendored file as one more part; the part's field name is its path:
-   ```sh
-   -F 'index.html=@dist/index.html' \
-   -F 'vendor/chart.umd.js=@vendor/chart.umd.js'
-   ```
-5. Add a line per library to `vendor/VERSIONS.txt` in the artifact: name, exact version, and source URL.
-6. On later versions, leave unchanged vendor files out of the publish. The server carries them forward, and identical files are stored once across all artifacts.
+3. Reference it by relative path: `<script src="vendor/chart.umd.js"></script>`.
+4. Record its name, exact version, and source URL in `vendor/VERSIONS.txt` in the artifact.
+5. Publish it with the curl upload, one part per file (`-F 'vendor/chart.umd.js=@vendor/chart.umd.js'`), so that its contents never enter the conversation.
+6. In later versions, omit unchanged vendor files. They carry over, and the server stores identical files once.
 
-Fonts: use system fonts, load Google Fonts, or ship `.woff2` files in the artifact and reference them from your CSS.
+For fonts, use system fonts, Google Fonts, or `.woff2` files shipped in the artifact and referenced from your CSS.

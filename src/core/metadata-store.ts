@@ -1,9 +1,9 @@
-import { and, desc, eq, inArray, sql } from 'drizzle-orm';
+import { and, desc, eq, gte, inArray, lt, or, sql, type SQL } from 'drizzle-orm';
 import type { BaseSQLiteDatabase } from 'drizzle-orm/sqlite-core';
 import { ConflictError, ValidationError } from './errors';
 import * as s from './schema';
 import type {
-  Artifact, ArtifactListing, AuditEntry, DatabaseRecord, FileRow, MetadataStore, Project, ProjectSummary, Version,
+  Artifact, ArtifactFilter, ArtifactListing, AuditEntry, DatabaseRecord, FileRow, MetadataStore, Project, ProjectSummary, Version,
 } from './types';
 
 /** Any Drizzle SQLite database: sync better-sqlite3 or async D1. Queries are always awaited. */
@@ -108,6 +108,23 @@ async function stillReferenced(db: DrizzleSqlite, hashes: string[]): Promise<Set
   return found;
 }
 
+/** Uses instr, not LIKE: it has no wildcards to escape, and D1 limits a LIKE pattern to 50 bytes. */
+function containsWord(word: string): SQL {
+  return sql`(instr(lower(${s.artifacts.title}), lower(${word})) > 0 or instr(lower(${s.artifacts.description}), lower(${word})) > 0)`;
+}
+
+function filterConditions(f: ArtifactFilter): (SQL | undefined)[] {
+  const { updatedAt, id, project } = s.artifacts;
+  return [
+    f.project === undefined ? undefined : eq(project, f.project),
+    ...(f.words ?? []).map(containsWord),
+    f.author === undefined ? undefined : sql`lower(${s.versions.account}) = lower(${f.author})`,
+    f.updatedSince === undefined ? undefined : gte(updatedAt, f.updatedSince),
+    f.updatedBefore === undefined ? undefined : lt(updatedAt, f.updatedBefore),
+    f.after && or(lt(updatedAt, f.after.updatedAt), and(eq(updatedAt, f.after.updatedAt), lt(id, f.after.id))),
+  ];
+}
+
 function artifactReads(db: DrizzleSqlite): Omit<Artifacts, 'createVersion' | 'deleteArtifact'> {
   return {
     async getArtifact(id) {
@@ -115,15 +132,16 @@ function artifactReads(db: DrizzleSqlite): Omit<Artifacts, 'createVersion' | 'de
       return rows[0] ?? null;
     },
 
-    async listArtifacts(project) {
-      const query = db.select({ artifact: s.artifacts, account: s.versions.account, machine: s.versions.machine })
+    async listArtifacts(filter) {
+      const rows: { artifact: Artifact; account: string | null; machine: string | null }[] = await db
+        .select({ artifact: s.artifacts, account: s.versions.account, machine: s.versions.machine })
         .from(s.artifacts)
         .leftJoin(s.versions, and(
           eq(s.versions.artifactId, s.artifacts.id), eq(s.versions.number, s.artifacts.currentVersion),
-        ));
-      const rows: { artifact: Artifact; account: string | null; machine: string | null }[] = await (
-        project === undefined ? query : query.where(eq(s.artifacts.project, project))
-      ).orderBy(desc(s.artifacts.updatedAt), desc(s.artifacts.id)).limit(MAX_ROWS);
+        ))
+        .where(and(...filterConditions(filter)))
+        .orderBy(desc(s.artifacts.updatedAt), desc(s.artifacts.id))
+        .limit(Math.max(0, Math.min(filter.limit, MAX_ROWS)));
       return rows.map((r): ArtifactListing => ({
         ...r.artifact, lastAuthor: { account: r.account ?? '', machine: r.machine ?? '' },
       }));

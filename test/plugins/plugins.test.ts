@@ -158,7 +158,7 @@ describe('skill text', () => {
   });
 
   test('the manual slug rule removes dashes left by the 63-character cut', () => {
-    expect(skills[0]).toContain('cut to 63 characters, then remove any `-` left at the end');
+    expect(skills[0]).toContain('Cut it to 63 characters and trim any final `-`');
   });
 
   test('every tool a skill names is registered, and every registered tool is named', () => {

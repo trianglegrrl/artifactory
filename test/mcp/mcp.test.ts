@@ -186,8 +186,27 @@ describe('artifacts', () => {
     const url = `http://127.0.0.1:8788/a/${data.id}/`;
     expect(data.url).toBe(url);
     expect((await call('artifact_read', { account: ACCOUNT, artifact_id: data.id })).data.url).toBe(url);
-    expect((await call('artifact_list', { account: ACCOUNT, project: 'demo' })).data[0].url).toBe(url);
+    expect((await call('artifact_list', { account: ACCOUNT, project: 'demo' })).data.artifacts[0].url).toBe(url);
     expect((await call('artifact_versions', { account: ACCOUNT, artifact_id: data.id })).data.url).toBe(url);
+  });
+
+  test('artifact_list searches, filters, and pages', async () => {
+    const list = (args: object) => call('artifact_list', { account: ACCOUNT, ...args });
+    const titles = (res: ToolResult) => res.data.artifacts.map((a: any) => a.title);
+    await call('artifact_publish', publishArgs({ title: 'Load test' }));
+    await call('artifact_publish', publishArgs({ title: 'Roadmap', account: 'b@x.com' }));
+    expect(titles(await list({ q: 'load' }))).toEqual(['Load test']);
+    expect(titles(await list({ author: 'b@x.com' }))).toEqual(['Roadmap']);
+    expect(titles(await list({ updated_since: '2100-01-01' }))).toEqual([]);
+    expect(titles(await list({ updated_before: '2100-01-01T00:00:00+02:00' }))).toHaveLength(2);
+    const one = await list({ limit: 1 });
+    const two = await list({ limit: 1, cursor: one.data.nextCursor });
+    expect([...titles(one), ...titles(two)].sort()).toEqual(['Load test', 'Roadmap']);
+    expect(two.data.nextCursor).toBeNull();
+    for (const bad of [{ limit: 0 }, { limit: 201 }, { cursor: 'nope' }, { updated_since: 'yesterday' }, { updated_before: '2026-02-30' },
+      { updated_since: '9999-12-31T23:00:00-05:00' }, { author: '' }, { author: 'a'.repeat(321) }]) {
+      expect((await list(bad)).isError).toBe(true);
+    }
   });
 
   test('lists projects with the desk secret and deletes an artifact', async () => {

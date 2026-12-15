@@ -13,7 +13,8 @@ export function fail(c: Context, status: Exclude<Status, 200>, error: string): R
   return c.json({ success: false, data: null, error }, status);
 }
 
-function zodMessage(err: ZodError): string {
+/** Describes the first problem in one sentence. */
+export function zodMessage(err: ZodError): string {
   const issue = err.issues[0];
   if (issue?.code === 'unrecognized_keys') {
     return `Unknown field ${issue.keys.map((k) => `"${[...issue.path, k].join('.')}"`).join(', ')}.`;
@@ -46,7 +47,8 @@ export const securityHeaders: MiddlewareHandler = async (c, next) => {
   await next();
   c.header('X-Content-Type-Options', 'nosniff');
   c.header('Cross-Origin-Resource-Policy', 'same-origin');
-  c.header('Referrer-Policy', 'no-referrer');
+  // Not no-referrer: a browser then sends `Origin: null` on form POSTs, and the same-origin check refuses them.
+  c.header('Referrer-Policy', 'same-origin');
 };
 
 /**

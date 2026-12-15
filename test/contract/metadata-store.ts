@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, test } from 'vitest';
 import { ConflictError, ValidationError } from '../../src/core/errors';
-import type { Artifact, FileRow, MetadataStore, Version } from '../../src/core/types';
+import type { Artifact, ArtifactFilter, FileRow, MetadataStore, Version } from '../../src/core/types';
 
 const T0 = '2026-01-01T00:00:00.000Z';
 const T1 = '2026-01-02T00:00:00.000Z';
@@ -94,8 +94,8 @@ export function describeMetadataStore(name: string, make: () => Promise<Metadata
       await store.createVersion(artifact('old', 'p1', { updatedAt: T0 }), version('old'), []);
       await store.createVersion(artifact('new', 'p1', { updatedAt: T2 }), version('new'), []);
       await store.createVersion(artifact('other', 'p2', { updatedAt: T1 }), version('other'), []);
-      expect((await store.listArtifacts('p1')).map((a) => a.id)).toEqual(['new', 'old']);
-      expect((await store.listArtifacts()).map((a) => a.id)).toEqual(['new', 'other', 'old']);
+      expect((await store.listArtifacts({ project: 'p1', limit: 10 })).map((a) => a.id)).toEqual(['new', 'old']);
+      expect((await store.listArtifacts({ limit: 10 })).map((a) => a.id)).toEqual(['new', 'other', 'old']);
     });
 
     test('listArtifacts returns the author of each current version in one call', async () => {
@@ -103,10 +103,70 @@ export function describeMetadataStore(name: string, make: () => Promise<Metadata
       const next = artifact('a1', 'p1', { currentVersion: 2, updatedAt: T1 });
       await store.createVersion(next, version('a1', 2, { account: 'new@example.com', machine: 'm2' }), []);
       await store.createVersion(artifact('a2'), version('a2', 1, { account: 'b@example.com', machine: 'm3' }), []);
-      expect(await store.listArtifacts('p1')).toEqual([
+      expect(await store.listArtifacts({ project: 'p1', limit: 10 })).toEqual([
         { ...next, lastAuthor: { account: 'new@example.com', machine: 'm2' } },
         { ...artifact('a2'), lastAuthor: { account: 'b@example.com', machine: 'm3' } },
       ]);
+    });
+
+    describe('listArtifacts filters', () => {
+      const ids = async (filter: Omit<ArtifactFilter, 'limit'>, limit = 10) =>
+        (await store.listArtifacts({ ...filter, limit })).map((a) => a.id);
+
+      beforeEach(async () => {
+        await store.createVersion(
+          artifact('a', 'p1', { title: 'Load Test', description: 'December latency', updatedAt: T0 }),
+          version('a', 1, { account: 'Ann@example.com' }), [],
+        );
+        await store.createVersion(
+          artifact('b', 'p1', { title: '100% done_ok', description: 'load notes', updatedAt: T1 }),
+          version('b', 1, { account: 'bob@example.com' }), [],
+        );
+        await store.createVersion(
+          artifact('c', 'p1', { title: 'Roadmap', description: '', updatedAt: T1 }),
+          version('c', 1, { account: 'bob@example.com' }), [],
+        );
+      });
+
+      test('every word must appear in the title or description, in any letter case', async () => {
+        expect(await ids({ words: ['load'] })).toEqual(['b', 'a']);
+        expect(await ids({ words: ['LOAD', 'december'] })).toEqual(['a']);
+        expect(await ids({ words: ['load', 'missing'] })).toEqual([]);
+        expect(await ids({ words: [] })).toEqual(['c', 'b', 'a']);
+      });
+
+      test('a word is matched literally, wildcards and long words included', async () => {
+        expect(await ids({ words: ['%'] })).toEqual(['b']);
+        expect(await ids({ words: ['e_o'] })).toEqual(['b']);
+        expect(await ids({ words: ["'; DROP TABLE artifacts; --"] })).toEqual([]);
+        expect(await ids({ words: ['x'.repeat(200)] })).toEqual([]);
+      });
+
+      test('author matches the account of the current version, in any letter case', async () => {
+        expect(await ids({ author: 'ann@EXAMPLE.com' })).toEqual(['a']);
+        await store.createVersion(
+          artifact('a', 'p1', { currentVersion: 2, updatedAt: T2 }), version('a', 2, { account: 'bob@example.com' }), [],
+        );
+        expect(await ids({ author: 'ann@example.com' })).toEqual([]);
+      });
+
+      test('updatedSince is inclusive and updatedBefore is exclusive', async () => {
+        expect(await ids({ updatedSince: T1 })).toEqual(['c', 'b']);
+        expect(await ids({ updatedBefore: T1 })).toEqual(['a']);
+        expect(await ids({ updatedSince: T0, updatedBefore: T1 })).toEqual(['a']);
+      });
+
+      test('after continues past a row, including rows with the same time', async () => {
+        expect(await ids({}, 1)).toEqual(['c']);
+        expect(await ids({ after: { updatedAt: T1, id: 'c' } }, 1)).toEqual(['b']);
+        expect(await ids({ after: { updatedAt: T1, id: 'b' } })).toEqual(['a']);
+        expect(await ids({ after: { updatedAt: T0, id: 'a' } })).toEqual([]);
+      });
+
+      test('filters combine', async () => {
+        expect(await ids({ project: 'p1', words: ['load'], author: 'bob@example.com', updatedSince: T1 })).toEqual(['b']);
+        expect(await ids({ project: 'p2', words: ['load'] })).toEqual([]);
+      });
     });
 
     test('deleteArtifact returns only unreferenced hashes', async () => {

@@ -1,8 +1,13 @@
 import { Hono, type Context } from 'hono';
-import { NotFoundError } from '../core/errors';
+import { ZodError } from 'zod';
+import { NotFoundError, ValidationError } from '../core/errors';
+import type { ArtifactList } from '../core/service';
 import type { Actor, TableSchema } from '../core/types';
-import { ArtifactPage, DatabasePage, NotFoundPage, ProjectListPage, ProjectPage } from '../ui/pages';
+import type { ListQuery } from '../ui/artifact-list';
+import { AllArtifactsPage, ArtifactPage, DatabasePage, NotFoundPage, ProjectListPage, ProjectPage } from '../ui/pages';
+import { listQuerySchema, toListInput } from './api-schemas';
 import type { AppDeps } from './management';
+import { zodMessage } from './respond';
 import { requireSameOrigin, requireSession, type SessionEnv } from './session';
 
 type Ctx = Context<SessionEnv>;
@@ -48,18 +53,50 @@ async function tableCount(deps: AppDeps, project: string, db: string): Promise<n
   }
 }
 
+const LIST_KEYS = ['q', 'author', 'updated_since', 'updated_before', 'project', 'cursor'] as const;
+
+/** Reads the list filters from the query string; a form sends an empty value for each unused field. */
+function listQuery(c: Ctx): ListQuery {
+  return Object.fromEntries(LIST_KEYS.flatMap((key) => {
+    const value = c.req.query(key);
+    return value ? [[key, value]] : [];
+  }));
+}
+
+type ListResult = ArtifactList & { error?: string };
+
+/** Lists one page of artifacts; a refused filter gives an empty list and the reason. */
+async function listPage(deps: AppDeps, query: ListQuery): Promise<ListResult> {
+  try {
+    return await deps.service.list(toListInput(listQuerySchema.parse(query)));
+  } catch (err) {
+    if (err instanceof ZodError) return { artifacts: [], nextCursor: null, error: zodMessage(err) };
+    if (err instanceof ValidationError) return { artifacts: [], nextCursor: null, error: err.message };
+    throw err;
+  }
+}
+
 type Page = (c: Ctx) => Promise<Response> | Response;
 type Helpers = { viewer: (c: Ctx) => { email: string; now: Date; contentUrl: string }; notFound: (c: Ctx, m: string) => Response | Promise<Response> };
 
 const projectList = (deps: AppDeps, h: Helpers): Page => async (c) =>
   c.html(<ProjectListPage viewer={h.viewer(c)} projects={await deps.service.projects()} />);
 
+const allArtifactsPage = (deps: AppDeps, h: Helpers): Page => async (c) => {
+  const query = listQuery(c);
+  const [list, projects] = await Promise.all([listPage(deps, query), deps.service.projects()]);
+  const page = <AllArtifactsPage viewer={h.viewer(c)} query={query} list={list} projects={projects.map((p) => p.slug)} />;
+  return c.html(page, list.error === undefined ? 200 : 400);
+};
+
 const projectPage = (deps: AppDeps, h: Helpers): Page => async (c) => {
   const slug = c.req.param('slug') ?? '';
   if (!(await deps.meta.getProject(slug))) return h.notFound(c, `No project named "${slug}".`);
-  const [artifacts, records] = await Promise.all([deps.service.list(slug), deps.service.dbList(slug)]);
+  const { project: _ignored, ...query } = listQuery(c);
+  const [list, records] = await Promise.all([listPage(deps, { ...query, project: slug }), deps.service.dbList(slug)]);
   const databases = await Promise.all(records.map(async (record) => ({ record, tables: await tableCount(deps, slug, record.name) })));
-  return c.html(<ProjectPage viewer={h.viewer(c)} slug={slug} artifacts={artifacts} databases={databases} />);
+  const page = <ProjectPage viewer={h.viewer(c)} slug={slug} query={query} list={list} databases={databases} />;
+  return c.html(page, list.error === undefined ? 200 : 400);
 };
 
 const artifactPage = (deps: AppDeps, h: Helpers): Page => async (c) => {
@@ -94,6 +131,7 @@ export function galleryRoutes(deps: AppDeps): Hono<SessionEnv> {
   const h: Helpers = {
     viewer, notFound: (c, message) => c.html(<NotFoundPage viewer={viewer(c)} message={message} />, 404),
   };
+  // '/artifacts/*' also matches '/artifacts'.
   for (const path of ['/', '/projects/*', '/artifacts/*']) {
     gallery.use(path, requireSession(deps));
     gallery.use(path, async (c, next) => {
@@ -102,6 +140,7 @@ export function galleryRoutes(deps: AppDeps): Hono<SessionEnv> {
     });
   }
   gallery.get('/', projectList(deps, h));
+  gallery.get('/artifacts', allArtifactsPage(deps, h));
   gallery.get('/projects/:slug', projectPage(deps, h));
   gallery.get('/artifacts/:id', artifactPage(deps, h));
   gallery.get('/projects/:slug/databases/:name', databasePage(deps, h));

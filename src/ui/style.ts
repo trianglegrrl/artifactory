@@ -7,6 +7,7 @@ body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.5 system-ui,sans-
 header{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;padding:12px 16px;border-bottom:1px solid var(--line)}
 header a.brand{font-weight:600;color:var(--fg);text-decoration:none}
 header form{display:inline;margin:0}
+header nav{display:flex;align-items:baseline;gap:16px}
 .who{display:flex;align-items:center;gap:12px;color:var(--muted);font-size:14px;overflow-wrap:anywhere}
 main{max-width:860px;margin:0 auto;padding:16px}
 h1{font-size:24px;margin:8px 0 16px}
@@ -27,4 +28,12 @@ th,td{text-align:left;padding:4px 12px 4px 0;border-bottom:1px solid var(--line)
 .actions summary{cursor:pointer;font-size:14px;color:var(--danger)}
 .actions details[open]{padding:8px;border:1px solid var(--line);border-radius:6px}
 .empty{color:var(--muted)}
+.error{color:var(--danger)}
+.filters{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:end;margin:0 0 16px}
+.filters label{display:flex;flex-direction:column;gap:2px;font-size:14px;color:var(--muted)}
+.filters label.wide{flex:1 1 100%}
+.filters input,.filters select{font:inherit;color:var(--fg);background:transparent;border:1px solid var(--line);border-radius:6px;padding:4px 8px;min-width:0;max-width:100%}
+.filters select option{background:var(--bg)}
+.filters a{font-size:14px;padding:5px 0}
+.pager{display:flex;gap:16px;margin:12px 0}
 `;

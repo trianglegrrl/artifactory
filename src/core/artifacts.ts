@@ -235,11 +235,6 @@ export async function file(
   return row && bytes ? { bytes, contentType: row.contentType } : null;
 }
 
-export async function list(d: ArtifactDeps, project?: string): Promise<ArtifactSummary[]> {
-  const artifacts = await d.meta.listArtifacts(project);
-  return artifacts.map((a) => ({ ...a, url: artifactUrl(d.contentUrl, a.id) }));
-}
-
 export function versions(d: ArtifactDeps, artifactId: string): Promise<Version[]> {
   return d.meta.listVersions(artifactId);
 }

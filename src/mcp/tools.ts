@@ -5,7 +5,9 @@ import { artifactUrl } from '../core/artifacts';
 import { AuthError, ConflictError, NotFoundError, ValidationError } from '../core/errors';
 import type { Actor } from '../core/types';
 import { limitBody, MAX_REQUEST_BYTES } from '../http/api';
-import { createDbSchema, decodeFiles, editSchema, publishSchema, querySchema, toEditInput, toPublishInput } from '../http/api-schemas';
+import {
+  createDbSchema, decodeFiles, editSchema, listFields, publishSchema, querySchema, toEditInput, toListInput, toPublishInput,
+} from '../http/api-schemas';
 import { jsonSafeRows } from '../http/json-rows';
 import { actorFor, machineFor } from '../http/machine-auth';
 import type { AppDeps } from '../http/management';
@@ -110,10 +112,12 @@ function artifactReadTools(server: McpServer, ctx: ToolContext): void {
     }),
   });
   register(server, ctx, 'artifact_list', {
-    description: 'List artifacts with their urls, current versions, and last authors. File lists are left out; artifact_read returns them. Pass project to list one project only.',
-    schema: z.strictObject({ account, project: projectSlug.optional() }),
+    description: 'List or search artifacts, most recently updated first, with their urls, current versions, and last authors. '
+      + 'Filters combine: project, words (q), author, and update time. Returns { artifacts, nextCursor }; while nextCursor is '
+      + 'not null, pass it as cursor to get the next page. File lists are left out; artifact_read returns them.',
+    schema: z.strictObject({ account, ...listFields }),
     annotations: READ_ONLY,
-    run: (a) => service.list(a.project),
+    run: (a) => service.list(toListInput(a)),
   });
   register(server, ctx, 'artifact_versions', {
     description: 'List every version of an artifact with who published it, from where, and when.',

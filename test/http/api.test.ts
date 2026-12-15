@@ -117,9 +117,9 @@ describe('artifacts', () => {
   test('lists, and deletes', async () => {
     const { data } = await body(await app.request('/api/artifacts', json(publishBody())));
     const list = await body(await app.request('/api/artifacts?project=demo', { headers: headers() }));
-    expect(list.data).toHaveLength(1);
-    expect(list.data[0]).not.toHaveProperty('files');
-    expect(list.data[0].lastAuthor).toEqual({ account: 'a@x.com', machine: 'laptop' });
+    expect(list.data.artifacts).toHaveLength(1);
+    expect(list.data.artifacts[0]).not.toHaveProperty('files');
+    expect(list.data.artifacts[0].lastAuthor).toEqual({ account: 'a@x.com', machine: 'laptop' });
     const del = await app.request(`/api/artifacts/${data.id}`, { method: 'DELETE', headers: headers() });
     expect(del.status).toBe(200);
     expect((await app.request(`/api/artifacts/${data.id}`, { headers: headers() })).status).toBe(404);
@@ -127,6 +127,31 @@ describe('artifacts', () => {
   test('an unknown artifact returns 404', async () => {
     const res = await app.request('/api/artifacts/nope', { headers: headers() });
     expect(res.status).toBe(404);
+  });
+  test('lists artifacts with search, filters, and pages', async () => {
+    const list = async (query: string) => {
+      const res = await app.request(`/api/artifacts${query}`, { headers: headers() });
+      return { status: res.status, ...(await body(res)) };
+    };
+    const titles = (res: any) => res.data.artifacts.map((a: any) => a.title);
+    await app.request('/api/artifacts', json(publishBody({ title: 'Load test' })));
+    await app.request('/api/artifacts', json(publishBody({ title: 'Roadmap', project: 'other' }), { 'x-artifactory-account': 'b@x.com' }));
+    expect(titles(await list('')).sort()).toEqual(['Load test', 'Roadmap']);
+    expect(titles(await list('?q=LOAD'))).toEqual(['Load test']);
+    expect(titles(await list('?project=other'))).toEqual(['Roadmap']);
+    expect(titles(await list('?author=b@x.com'))).toEqual(['Roadmap']);
+    expect(titles(await list('?updated_since=2026-01-03'))).toEqual([]);
+    expect(titles(await list('?updated_since=2026-01-02&updated_before=2026-01-03'))).toHaveLength(2);
+    const one = await list('?limit=1');
+    const two = await list(`?limit=1&cursor=${encodeURIComponent(one.data.nextCursor)}`);
+    expect([...titles(one), ...titles(two)].sort()).toEqual(['Load test', 'Roadmap']);
+    expect(two.data.nextCursor).toBeNull();
+    for (const bad of ['?limit=0', '?limit=201', '?limit=abc', '?limit=', '?cursor=nope', '?updated_since=yesterday', '?serach=x',
+      '?project=', '?author=', '?cursor=', `?author=${'a'.repeat(321)}`, `?project=${'p'.repeat(64)}`,
+      `?cursor=2026-01-01T00:00:00.000Z_${'x'.repeat(300)}`, `?q=${'w+'.repeat(11)}`,
+      `?updated_since=${encodeURIComponent('9999-12-31T23:00:00-05:00')}`]) {
+      expect((await list(bad)).status, bad).toBe(400);
+    }
   });
   test('a non-numeric version is a 400', async () => {
     const res = await app.request('/api/artifacts/x?version=abc', { headers: headers() });
@@ -233,7 +258,7 @@ describe('hardening', () => {
   test('trims hostname and directory', async () => {
     await app.request('/api/artifacts', json(publishBody(), { 'x-artifactory-hostname': '  h1  ' }));
     const list = await body(await app.request('/api/artifacts', { headers: headers() }));
-    const v = await body(await app.request(`/api/artifacts/${list.data[0].id}/versions`, { headers: headers() }));
+    const v = await body(await app.request(`/api/artifacts/${list.data.artifacts[0].id}/versions`, { headers: headers() }));
     expect(v.data[0].hostname).toBe('h1');
   });
   test('an HTTPException keeps its status', async () => {

@@ -15,7 +15,7 @@ export function Layout({ title, email, children }: LayoutProps) {
       </head>
       <body>
         <header>
-          <a class="brand" href="/">Artifactory</a>
+          <nav><a class="brand" href="/">Artifactory</a> <a href="/artifacts">All artifacts</a></nav>
           <div class="who">
             <span>{email}</span>
             <form method="post" action="/auth/logout"><button type="submit">Log out</button></form>

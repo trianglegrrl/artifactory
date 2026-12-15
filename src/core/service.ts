@@ -1,3 +1,4 @@
+import { list, type ArtifactList, type ListInput } from './artifact-list';
 import * as artifacts from './artifacts';
 import type { ArtifactDeps } from './artifacts';
 import { databaseMethods } from './databases';
@@ -5,8 +6,9 @@ import type {
   Actor, DatabaseEngine, DatabaseRecord, ProjectSummary, Statement, StatementResult, TableSchema, Version,
 } from './types';
 
+export type { ArtifactList, ListInput } from './artifact-list';
 export type { ArtifactSummary, ArtifactView, EditInput, FileInput, PublishInput } from './artifacts';
-import type { ArtifactSummary, ArtifactView, EditInput, PublishInput } from './artifacts';
+import type { ArtifactView, EditInput, PublishInput } from './artifacts';
 
 export type ServiceDeps = ArtifactDeps & { engine: DatabaseEngine };
 
@@ -15,7 +17,7 @@ export interface Service {
   edit(actor: Actor, input: EditInput): Promise<ArtifactView>;
   read(artifactId: string, opts?: { version?: number; paths?: string[] }): Promise<ArtifactView & { contents: Record<string, string> }>;
   file(artifactId: string, version: number | undefined, path: string): Promise<{ bytes: Uint8Array; contentType: string } | null>;
-  list(project?: string): Promise<ArtifactSummary[]>;
+  list(input?: ListInput): Promise<ArtifactList>;
   versions(artifactId: string): Promise<Version[]>;
   remove(actor: Actor, artifactId: string): Promise<void>;
   projects(): Promise<ProjectSummary[]>;
@@ -32,7 +34,7 @@ function artifactMethods(d: ServiceDeps) {
     edit: (actor: Actor, input: EditInput) => artifacts.edit(d, actor, input),
     read: (id: string, opts?: { version?: number; paths?: string[] }) => artifacts.read(d, id, opts),
     file: (id: string, version: number | undefined, path: string) => artifacts.file(d, id, version, path),
-    list: (project?: string) => artifacts.list(d, project),
+    list: (input?: ListInput) => list(d, input),
     versions: (id: string) => artifacts.versions(d, id),
     remove: (actor: Actor, id: string) => artifacts.remove(d, actor, id),
     projects: () => artifacts.projects(d),

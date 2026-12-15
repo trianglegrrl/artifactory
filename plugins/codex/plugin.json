@@ -1,6 +1,6 @@
 {
   "name": "artifactory",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Publish HTML artifacts and query shared project databases on a self-hosted Artifactory server.",
   "author": { "name": "Artifactory" },
   "keywords": ["artifacts", "publishing", "sqlite", "mcp"]
