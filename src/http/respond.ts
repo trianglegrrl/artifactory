@@ -42,5 +42,6 @@ export function errorResponse(c: Context, err: unknown): Response {
 export const securityHeaders: MiddlewareHandler = async (c, next) => {
   c.header('X-Content-Type-Options', 'nosniff');
   c.header('Cross-Origin-Resource-Policy', 'same-origin');
+  c.header('Referrer-Policy', 'no-referrer');
   await next();
 };

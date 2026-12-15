@@ -5,8 +5,7 @@ import { generateCodeVerifier } from 'arctic';
 import type { GoogleClient } from './google';
 import type { AppDeps } from './management';
 import {
-  OAUTH_COOKIE, SESSION_COOKIE, SESSION_TTL_SECONDS, clearCookie, requireSameOrigin, requireSession,
-  safeReturn, setCookie, type SessionEnv,
+  SESSION_TTL_SECONDS, clearCookie, cookieName, requireSameOrigin, requireSession, safeReturn, setCookie, type SessionEnv,
 } from './session';
 import { sign, verify } from './tokens';
 
@@ -49,13 +48,13 @@ function mockForm(c: Context, emails: string[], ret: string) {
 
 async function startSession(c: Context, deps: AppDeps, email: string): Promise<void> {
   const token = await sign(deps.config.sessionSecret, 'session', { email }, SESSION_TTL_SECONDS, deps.now());
-  setCookie(c, SESSION_COOKIE, token, SESSION_TTL_SECONDS, deps.config.baseUrl);
+  setCookie(c, cookieName('session', deps.config.baseUrl), token, SESSION_TTL_SECONDS, deps.config.baseUrl);
 }
 
 async function startGoogleLogin(c: Context, deps: AppDeps, google: GoogleClient, ret: string) {
   const oauth: OAuthState = { state: randomToken(32), verifier: generateCodeVerifier(), return: ret };
   const token = await sign(deps.config.sessionSecret, 'oauth', oauth, OAUTH_TTL_SECONDS, deps.now());
-  setCookie(c, OAUTH_COOKIE, token, OAUTH_TTL_SECONDS, deps.config.baseUrl);
+  setCookie(c, cookieName('oauth', deps.config.baseUrl), token, OAUTH_TTL_SECONDS, deps.config.baseUrl);
   return c.redirect(google.authUrl(oauth.state, oauth.verifier).href, 302);
 }
 
@@ -70,8 +69,9 @@ async function exchangeCode(google: GoogleClient, code: string, verifier: string
 }
 
 async function handleCallback(c: Context, deps: AppDeps, google: GoogleClient) {
-  const cookie = getCookie(c, OAUTH_COOKIE);
-  clearCookie(c, OAUTH_COOKIE, deps.config.baseUrl);
+  const name = cookieName('oauth', deps.config.baseUrl);
+  const cookie = getCookie(c, name);
+  clearCookie(c, name, deps.config.baseUrl);
   const oauth = cookie ? await verify<OAuthState>(deps.config.sessionSecret, 'oauth', cookie, deps.now()) : null;
   const code = c.req.query('code');
   const state = c.req.query('state');
@@ -128,7 +128,7 @@ export function loginRoutes(deps: AppDeps, google: GoogleClient | undefined): Ho
     });
   }
   auth.post('/logout', sameOrigin, (c) => {
-    clearCookie(c, SESSION_COOKIE, config.baseUrl);
+    clearCookie(c, cookieName('session', config.baseUrl), config.baseUrl);
     return c.redirect(`${config.contentUrl.replace(/\/+$/, '')}/auth/clear`, 303);
   });
   auth.get('/handoff', requireSession(deps), (c) => handleHandoff(c, deps));

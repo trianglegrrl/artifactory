@@ -3,9 +3,6 @@ import { getCookie, setCookie as setHonoCookie } from 'hono/cookie';
 import type { AppDeps } from './management';
 import { verify } from './tokens';
 
-export const SESSION_COOKIE = 'artifactory_session';
-export const CONTENT_COOKIE = 'artifactory_content';
-export const OAUTH_COOKIE = 'artifactory_oauth';
 export const SESSION_TTL_SECONDS = 7 * 24 * 60 * 60;
 
 export type SessionEnv = { Variables: { email: string } };
@@ -28,6 +25,16 @@ function isLocalOrigin(origin: string): boolean {
 }
 
 /**
+ * Returns the cookie name for `origin`. Origins that get Secure cookies (every origin except
+ * localhost and 127.0.0.1) use the `__Host-` prefix, which makes the browser refuse the cookie
+ * unless it is Secure, host-only, and on Path=/. Local origins keep the plain name.
+ */
+export function cookieName(base: 'session' | 'content' | 'oauth', origin: string): string {
+  const name = `artifactory_${base}`;
+  return isLocalOrigin(origin) ? name : `__Host-${name}`;
+}
+
+/**
  * Sets a host-only, HttpOnly, SameSite=Lax cookie on Path=/. `origin` is the configured origin
  * that serves the cookie (not the request's Host header, which a proxy may rewrite); the cookie
  * is Secure unless that origin is localhost or 127.0.0.1.
@@ -44,7 +51,7 @@ export function clearCookie(c: Context, name: string, origin: string): void {
 
 /** Returns the signed-in email, or null for a missing, forged, expired, wrong-purpose, or no-longer-allowed session. */
 export async function sessionEmail(c: Context, deps: AppDeps): Promise<string | null> {
-  const token = getCookie(c, SESSION_COOKIE);
+  const token = getCookie(c, cookieName('session', deps.config.baseUrl));
   if (!token) return null;
   const payload = await verify<{ email?: unknown }>(deps.config.sessionSecret, 'session', token, deps.now());
   const email = payload?.email;
