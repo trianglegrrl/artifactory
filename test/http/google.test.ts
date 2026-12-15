@@ -8,7 +8,12 @@ const config = loadConfig({
   ...baseEnv, AUTH_MODE: 'google', GOOGLE_CLIENT_ID: 'client-123', GOOGLE_CLIENT_SECRET: 'not-a-real-secret',
 });
 const b64url = (data: string | Buffer) => Buffer.from(data).toString('base64url');
-const idToken = (claims: object) => `${b64url(JSON.stringify({ alg: 'RS256' }))}.${b64url(JSON.stringify(claims))}.c2ln`;
+const GOOD_CLAIMS = { iss: 'https://accounts.google.com', aud: 'client-123' };
+const idToken = (claims: object) =>
+  `${b64url(JSON.stringify({ alg: 'RS256' }))}.${b64url(JSON.stringify({ ...GOOD_CLAIMS, ...claims }))}.c2ln`;
+const answerWith = (claims: object) => vi.stubGlobal('fetch', vi.fn(async () => Response.json({
+  access_token: 'at', token_type: 'Bearer', id_token: idToken(claims),
+})));
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -56,6 +61,21 @@ describe('createGoogleClient', () => {
       access_token: 'at', token_type: 'Bearer', id_token: idToken({ sub: '1' }),
     })));
     await expect(createGoogleClient(config).exchange('c', 'v')).rejects.toThrow('email');
+  });
+
+  test('exchange accepts the issuer without a scheme', async () => {
+    answerWith({ iss: 'accounts.google.com', email: 'a@x.com', email_verified: true });
+    expect(await createGoogleClient(config).exchange('c', 'v')).toEqual({ email: 'a@x.com', emailVerified: true });
+  });
+
+  test.each([
+    ['a foreign issuer', { iss: 'https://evil.example' }],
+    ['no issuer', { iss: undefined }],
+    ['a foreign audience', { aud: 'other-client' }],
+    ['an audience list', { aud: ['client-123', 'other-client'] }],
+  ])('exchange rejects an ID token with %s', async (_, claims) => {
+    answerWith({ email: 'a@x.com', email_verified: true, ...claims });
+    await expect(createGoogleClient(config).exchange('c', 'v')).rejects.toThrow();
   });
 
   test('refuses to build a client without Google credentials', () => {

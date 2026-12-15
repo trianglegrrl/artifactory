@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, test } from 'vitest';
 import type { Config } from '../../src/http/config';
 import type { GoogleClient } from '../../src/http/google';
 import { createManagementApp, type AppDeps } from '../../src/http/management';
+import { cookieName } from '../../src/http/session';
 import { sign, verify } from '../../src/http/tokens';
 import { LAPTOP_SECRET, testDeps } from './helpers';
 
@@ -299,10 +300,101 @@ describe('logout and origin checks', () => {
     const google = fakeGoogle();
     const https = await setup({ authMode: 'google', baseUrl: 'https://art.example', contentUrl: 'https://content.example' }, google);
     const res = await https.app.request('http://localhost/auth/login?return=/');
-    expect(cookies(res).artifactory_oauth).toContain('Secure');
+    expect(cookies(res)['__Host-artifactory_oauth']).toContain('Secure');
     const state = new URL(res.headers.get('location')!).searchParams.get('state')!;
-    const oauthCookie = `artifactory_oauth=${cookieValue(cookies(res).artifactory_oauth)}`;
+    const oauthCookie = `__Host-artifactory_oauth=${cookieValue(cookies(res)['__Host-artifactory_oauth'])}`;
     const callback = await https.app.request(`/auth/callback?code=c&state=${state}`, { headers: { cookie: oauthCookie } });
-    expect(cookies(callback).artifactory_session).toContain('Secure');
+    expect(cookies(callback)['__Host-artifactory_session']).toContain('Secure');
+  });
+});
+
+describe('referrer policy', () => {
+  test('every management response carries Referrer-Policy: no-referrer', async () => {
+    const { deps, app } = await setup();
+    const responses = [
+      await app.request('/', { headers: { cookie: await sessionCookie(deps) } }),
+      await app.request('/'),
+      await app.request('/auth/mock', mockPost({ email: 'evil@x.com' })),
+      await app.request('/nowhere'),
+    ];
+    expect(responses.map((r) => r.status)).toEqual([200, 302, 403, 404]);
+    for (const res of responses) expect(res.headers.get('referrer-policy')).toBe('no-referrer');
+  });
+});
+
+describe('cookie names', () => {
+  const HTTPS = { baseUrl: 'https://art.example', contentUrl: 'https://content.example' };
+
+  test('cookieName adds the __Host- prefix on https origins only', () => {
+    expect(cookieName('session', 'https://art.example')).toBe('__Host-artifactory_session');
+    expect(cookieName('content', 'https://content.example')).toBe('__Host-artifactory_content');
+    expect(cookieName('oauth', 'https://art.example')).toBe('__Host-artifactory_oauth');
+    expect(cookieName('session', 'http://localhost:8787')).toBe('artifactory_session');
+    expect(cookieName('content', 'http://127.0.0.1:8788')).toBe('artifactory_content');
+    expect(cookieName('oauth', 'http://localhost:8787')).toBe('artifactory_oauth');
+  });
+
+  test('an https origin sets, reads, and clears __Host- cookies', async () => {
+    const google = fakeGoogle();
+    const { app } = await setup({ authMode: 'google', ...HTTPS }, google);
+    const login = await app.request('/auth/login?return=/');
+    const oauth = cookies(login)['__Host-artifactory_oauth'];
+    expect(oauth).toContain('Secure');
+    const state = new URL(login.headers.get('location')!).searchParams.get('state')!;
+    const callback = await app.request(`/auth/callback?code=c&state=${state}`, {
+      headers: { cookie: `__Host-artifactory_oauth=${cookieValue(oauth)}` },
+    });
+    expect(callback.status).toBe(302);
+    expect(cookies(callback)['__Host-artifactory_oauth']).toContain('Max-Age=0');
+    const session = cookies(callback)['__Host-artifactory_session'];
+    expect(session).toContain('Secure');
+    expect(cookies(callback).artifactory_session).toBeUndefined();
+
+    const token = cookieValue(session);
+    const home = await app.request('/', { headers: { cookie: `__Host-artifactory_session=${token}` } });
+    expect(home.status).toBe(200);
+    const logout = await app.request('/auth/logout', {
+      method: 'POST', headers: { origin: HTTPS.baseUrl, cookie: `__Host-artifactory_session=${token}` },
+    });
+    expect(cookies(logout)['__Host-artifactory_session']).toContain('Max-Age=0');
+  });
+
+  test('a plain-named cookie is ignored on an https origin', async () => {
+    const google = fakeGoogle();
+    const { deps, app } = await setup({ authMode: 'google', ...HTTPS }, google);
+    const res = await app.request('/', { headers: { cookie: await sessionCookie(deps) } });
+    expect(res.status).toBe(302);
+    const login = await app.request('/auth/login?return=/');
+    const state = new URL(login.headers.get('location')!).searchParams.get('state')!;
+    const plainOauth = `artifactory_oauth=${cookieValue(cookies(login)['__Host-artifactory_oauth'])}`;
+    const callback = await app.request(`/auth/callback?code=c&state=${state}`, { headers: { cookie: plainOauth } });
+    expect(callback.status).toBe(400);
+  });
+});
+
+describe('hostile return paths', () => {
+  test('an encoded double slash stays a same-origin path', async () => {
+    const { deps, app } = await setup();
+    const posted = await app.request('/auth/mock', mockPost({ email: 'a@x.com', return: '/%2F%2Fevil' }));
+    const location = posted.headers.get('location')!;
+    expect(location).toBe('/%2F%2Fevil');
+    expect(new URL(location, BASE).origin).toBe(BASE);
+    const handoff = await app.request(`/auth/handoff?return=${encodeURIComponent('/%2F%2Fevil')}`, {
+      headers: { cookie: await sessionCookie(deps) },
+    });
+    const back = new URL(handoff.headers.get('location')!).searchParams.get('return')!;
+    expect(back).toBe('/%2F%2Fevil');
+    expect(new URL(back, CONTENT).origin).toBe(CONTENT);
+  });
+
+  test('a nested return through the handoff ends at / on the content origin', async () => {
+    const { deps, app } = await setup();
+    const nested = '/auth/handoff?return=//evil';
+    const posted = await app.request('/auth/mock', mockPost({ email: 'a@x.com', return: nested }));
+    expect(posted.headers.get('location')).toBe(nested);
+    const handoff = await app.request(nested, { headers: { cookie: await sessionCookie(deps) } });
+    const location = new URL(handoff.headers.get('location')!);
+    expect(location.origin).toBe(CONTENT);
+    expect(location.searchParams.get('return')).toBe('/');
   });
 });
