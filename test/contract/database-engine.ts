@@ -22,6 +22,19 @@ export function describeDatabaseEngine(name: string, make: () => Promise<Databas
       expect(s).toMatchObject({ columns: ['id', 'name'], rows: [[1, 'a'], [2, 'b']], rowsWritten: 0, truncated: false });
     });
 
+    test('rowsWritten counts rows changed by RETURNING statements', async () => {
+      await e.create('d1');
+      await e.exec('d1', [{ sql: 'CREATE TABLE t (id INTEGER PRIMARY KEY, name TEXT NOT NULL)' }]);
+      const [ins, upd, sel] = await e.exec('d1', [
+        { sql: "INSERT INTO t (name) VALUES ('a'), ('b') RETURNING id" },
+        { sql: "UPDATE t SET name = 'z' RETURNING id, name" },
+        { sql: 'SELECT id FROM t' },
+      ]);
+      expect(ins).toMatchObject({ columns: ['id'], rows: [[1], [2]], rowsWritten: 2 });
+      expect(upd).toMatchObject({ rows: [[1, 'z'], [2, 'z']], rowsWritten: 2 });
+      expect(sel.rowsWritten).toBe(0);
+    });
+
     test('create on an existing id throws ConflictError', async () => {
       await e.create('d1');
       await expect(e.create('d1')).rejects.toBeInstanceOf(ConflictError);

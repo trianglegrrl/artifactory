@@ -11,6 +11,9 @@ describe('checkStatements', () => {
     for (const k of ['BEGIN', 'begin immediate', 'COMMIT', 'END', 'ROLLBACK', 'SAVEPOINT s', 'RELEASE s',
       'ATTACH DATABASE x AS y', 'DETACH y', 'PRAGMA user_version', 'VACUUM INTO \'x\'']) bad(k);
   });
+  test('rejects RELEASE, VACUUM, and END', () => {
+    bad('RELEASE sp'); bad('release savepoint sp'); bad('VACUUM'); bad('vacuum main INTO \'/tmp/x\''); bad('END'); bad('end transaction');
+  });
   test('sees through leading comments and whitespace', () => {
     bad('/* x */ PRAGMA user_version');
     bad('-- x\nATTACH DATABASE x AS y');
