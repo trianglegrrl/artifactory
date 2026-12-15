@@ -10,7 +10,11 @@ const FORBIDDEN_FIRST_WORDS = new Set([
   'BEGIN', 'COMMIT', 'END', 'EXPLAIN', 'ROLLBACK', 'SAVEPOINT', 'RELEASE', 'ATTACH', 'DETACH', 'PRAGMA', 'VACUUM',
 ]);
 
+const WORD_START = /[A-Za-z0-9_]/;
 const WORD_CHAR = /[A-Za-z0-9_$]/;
+/** Characters that begin a named or TCL-style SQLite variable, such as `$a(--)`, which hides SQL from this scan. */
+const VARIABLE_START = /[$@#:]/;
+const VARIABLE_MESSAGE = 'Named variables ($a, :a, @a, #a) are not supported; use positional ? or ?NNN parameters.';
 const QUOTES: Record<string, string> = { "'": "'", '"': '"', '`': '`', '[': ']' };
 
 type Token = { kind: 'word'; text: string } | { kind: 'semi' } | { kind: 'other' };
@@ -61,7 +65,9 @@ function tokenize(sql: string): { tokens: Token[]; visible: string } {
       tokens.push({ kind: 'semi' });
       visible.push(ch);
       i += 1;
-    } else if (WORD_CHAR.test(ch)) {
+    } else if (VARIABLE_START.test(ch)) {
+      throw new ValidationError(VARIABLE_MESSAGE);
+    } else if (WORD_START.test(ch)) {
       let j = i;
       while (j < sql.length && WORD_CHAR.test(sql[j])) j += 1;
       tokens.push({ kind: 'word', text: sql.slice(i, j).toUpperCase() });

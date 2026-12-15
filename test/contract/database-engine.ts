@@ -133,6 +133,11 @@ export function describeDatabaseEngine(name: string, make: () => Promise<Databas
       await expect(e.exec('d1', [{ sql: 'PRAGMA user_version' }])).rejects.toBeInstanceOf(ValidationError);
     });
 
+    test('TCL-style variables are rejected', async () => {
+      await e.create('d1');
+      await expect(e.exec('d1', [{ sql: 'SELECT $a(--)' }])).rejects.toBeInstanceOf(ValidationError);
+    });
+
     test('returns JSON-safe integers and keeps blobs as bytes', async () => {
       await e.create('d1');
       const [s] = await e.exec('d1', [
