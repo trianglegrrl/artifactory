@@ -79,9 +79,10 @@ async function checkBase(d: ArtifactDeps, a: Artifact, input: { baseVersion?: nu
   if (input.baseVersion !== a.currentVersion) throw await staleError(d, a.id, input.baseVersion);
 }
 
-async function resolveProject(d: ArtifactDeps, actor: Actor, input: PublishInput): Promise<void> {
+/** Fails for an unknown project unless creation was requested; returns true when the project must be created. */
+async function projectNeedsCreating(d: ArtifactDeps, input: PublishInput): Promise<boolean> {
   checkProjectSlug(input.project);
-  if (await d.meta.getProject(input.project)) return;
+  if (await d.meta.getProject(input.project)) return false;
   if (!input.createProject) {
     const known = (await d.meta.listProjects()).map((p) => p.slug);
     const list = known.length > 0 ? known.join(', ') : 'none yet';
@@ -89,17 +90,24 @@ async function resolveProject(d: ArtifactDeps, actor: Actor, input: PublishInput
       `Project "${input.project}" does not exist. Existing projects: ${list}. Set create_project to true to create it.`,
     );
   }
-  const project: Project = { slug: input.project, name: input.project, createdAt: d.now().toISOString() };
-  await d.meta.createProject(project);
-  await audit(d, actor, 'project.create', project.slug);
+  return true;
 }
 
-function checkNewArtifact(input: PublishInput, files: readonly StoredFile[]): string {
-  if (!input.title?.trim()) throw new ValidationError('A new artifact needs a title.');
-  if (!files.some((f) => f.path === 'index.html')) {
-    throw new ValidationError('A new artifact needs an index.html file with content.');
+async function createProject(d: ArtifactDeps, actor: Actor, slug: string): Promise<void> {
+  await d.meta.createProject({ slug, name: slug, createdAt: d.now().toISOString() });
+  await audit(d, actor, 'project.create', slug);
+}
+
+function checkTitle(title: string | undefined, required: boolean): void {
+  if (title === undefined ? required : !title.trim()) {
+    throw new ValidationError(required ? 'A new artifact needs a title.' : 'The title must not be empty.');
   }
-  return input.title;
+}
+
+function checkHasIndex(files: readonly StoredFile[]): void {
+  if (!files.some((f) => f.path === 'index.html')) {
+    throw new ValidationError('Every version needs an index.html file; this publish would leave none.');
+  }
 }
 
 async function writeVersion(
@@ -132,18 +140,19 @@ async function publishAs(d: ArtifactDeps, actor: Actor, input: PublishInput, act
     throw new ValidationError(`Artifact "${existing.id}" belongs to project "${existing.project}", not "${input.project}".`);
   }
   if (existing) await checkBase(d, existing, input);
-  else await resolveProject(d, actor, input);
+  const needsProject = existing ? false : await projectNeedsCreating(d, input);
+  checkTitle(input.title, !existing);
 
   const hashed = await hashInputs(input.files);
   const previous = existing ? await d.meta.listFiles(existing.id, existing.currentVersion) : [];
   const files = mergeFiles(previous, input.files, hashed);
-  if (files.length === 0) throw new ValidationError('A publish must leave at least one file in the artifact.');
-  const title = existing?.title ?? checkNewArtifact(input, files);
+  checkHasIndex(files);
 
+  if (needsProject) await createProject(d, actor, input.project);
   for (const f of hashed.values()) await d.blobs.put(f.hash, f.bytes);
   const now = d.now().toISOString();
   const base: Artifact = existing ?? {
-    id: d.newId(), project: input.project, title, description: '', currentVersion: 0, createdAt: now, updatedAt: now,
+    id: d.newId(), project: input.project, title: input.title ?? '', description: '', currentVersion: 0, createdAt: now, updatedAt: now,
   };
   const withText = {
     ...base, title: input.title ?? base.title, description: input.description ?? base.description,
@@ -163,6 +172,7 @@ async function readBlob(d: ArtifactDeps, row: FileRow): Promise<Uint8Array> {
 }
 
 export async function edit(d: ArtifactDeps, actor: Actor, input: EditInput): Promise<ArtifactView> {
+  if (input.edits.length === 0) throw new ValidationError('An edit needs at least one replacement.');
   const artifact = await requireArtifact(d, input.artifactId);
   await checkBase(d, artifact, input);
   const row = (await d.meta.listFiles(artifact.id, artifact.currentVersion)).find((f) => f.path === input.path);
