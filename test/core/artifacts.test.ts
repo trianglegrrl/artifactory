@@ -103,6 +103,33 @@ describe('publish', () => {
     expect([c.title, c.description]).toEqual(['New', 'D']);
   });
 
+  test('removing index.html is rejected and an update that keeps it succeeds', async () => {
+    const a = await first([html('index.html', 'x'), html('a.txt', 'a')]);
+    await expect(svc.publish(actor, {
+      artifactId: a.id, project: 'p', baseVersion: 1, files: [{ path: 'index.html', content: null }],
+    })).rejects.toThrow(/index\.html/);
+    expect(await svc.versions(a.id)).toHaveLength(1);
+    const b = await svc.publish(actor, { artifactId: a.id, project: 'p', baseVersion: 1, files: [html('a.txt', 'b')] });
+    expect(b.currentVersion).toBe(2);
+    expect(await paths(a.id)).toEqual(['a.txt', 'index.html']);
+  });
+
+  test('a failed first publish with createProject leaves no project and no audit entry', async () => {
+    await expect(svc.publish(actor, { project: 'newp', createProject: true, files: [html('index.html', 'x')] }))
+      .rejects.toThrow(/title/);
+    await expect(svc.publish(actor, { project: 'newp', createProject: true, title: 'T', files: [html('a.txt', 'x')] }))
+      .rejects.toThrow(/index\.html/);
+    expect(await meta.getProject('newp')).toBeNull();
+    expect(await meta.listAudit(10)).toEqual([]);
+  });
+
+  test('an empty title on update is rejected', async () => {
+    const a = await first();
+    await expect(svc.publish(actor, { artifactId: a.id, project: 'p', baseVersion: 1, title: '  ', files: [] }))
+      .rejects.toBeInstanceOf(ValidationError);
+    expect(await svc.versions(a.id)).toHaveLength(1);
+  });
+
   test('unchanged files reuse the blob', async () => {
     const a = await first([html('index.html', 'same'), html('b.txt', 'x')]);
     await svc.publish(actor, { artifactId: a.id, project: 'p', baseVersion: 1, files: [html('b.txt', 'y')] });
@@ -212,10 +239,16 @@ describe('edit', () => {
 
   test('edit of an unknown artifact or path is a NotFoundError', async () => {
     const a = await first();
-    await expect(svc.edit(actor, { artifactId: 'nope', path: 'index.html', baseVersion: 1, edits: [] }))
+    await expect(svc.edit(actor, { artifactId: 'nope', path: 'index.html', baseVersion: 1, edits: [{ oldStr: 'a', newStr: 'b' }] }))
       .rejects.toBeInstanceOf(NotFoundError);
-    await expect(svc.edit(actor, { artifactId: a.id, path: 'no.txt', baseVersion: 1, edits: [] }))
+    await expect(svc.edit(actor, { artifactId: a.id, path: 'no.txt', baseVersion: 1, edits: [{ oldStr: 'a', newStr: 'b' }] }))
       .rejects.toBeInstanceOf(NotFoundError);
+  });
+
+  test('edit with no replacements is rejected', async () => {
+    const a = await first();
+    await expect(svc.edit(actor, { artifactId: a.id, path: 'index.html', baseVersion: 1, edits: [] }))
+      .rejects.toBeInstanceOf(ValidationError);
   });
 
   test('edit with a stale baseVersion conflicts', async () => {
