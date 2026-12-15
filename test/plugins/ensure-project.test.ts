@@ -83,6 +83,16 @@ describe('ensure-project hook', () => {
     expect(existsSync(join(sub, PROJECT_FILE))).toBe(false);
   });
 
+  test('ignores a git top level outside cwd, such as one core.worktree names, and writes in cwd', () => {
+    const repo = makeRepo('trap');
+    const elsewhere = makeDir('elsewhere');
+    git(repo, 'config', 'core.worktree', elsewhere);
+    const { status } = runHook(hookInput(repo));
+    expect(status).toBe(0);
+    expect(existsSync(join(elsewhere, PROJECT_FILE))).toBe(false);
+    expect(projectFile(repo)).toEqual({ project: 'trap' });
+  });
+
   test('in a worktree, names the project after the main checkout', () => {
     const repo = makeRepo('main-app');
     const worktree = join(base, 'feature-branch-wt');

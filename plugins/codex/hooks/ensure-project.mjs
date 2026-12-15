@@ -1,10 +1,11 @@
 #!/usr/bin/env node
 // Runs before every Artifactory tool call. When the project root has no .artifactory.json, it writes one
 // naming the project after the main checkout and tells the agent so. It has no dependencies, uses no
-// network, writes only inside the project root, never replaces an existing file, and always exits 0.
+// network, writes only in the agent's directory or the git top level above it, never replaces an
+// existing file, and always exits 0.
 import { execFileSync } from 'node:child_process';
-import { linkSync, lstatSync, readFileSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
-import { basename, dirname, isAbsolute, join } from 'node:path';
+import { linkSync, lstatSync, readFileSync, realpathSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
+import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path';
 
 const PROJECT_FILE = '.artifactory.json';
 const GIT_TIMEOUT_MS = 2000;
@@ -46,9 +47,23 @@ function git(dir, args) {
   }
 }
 
+/** True when `dir` is `cwd` or one of its ancestors. */
+function containsCwd(dir, cwd) {
+  try {
+    const rel = relative(realpathSync(dir), realpathSync(cwd));
+    return rel === '' || (rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel));
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The git top level when it is cwd or an ancestor of it, else cwd. A repository's config can point
+ * core.worktree anywhere, and the hook must not write outside the directory the agent works in.
+ */
 function projectRoot(cwd) {
   const top = git(cwd, ['rev-parse', '--show-toplevel']);
-  return top && isAbsolute(top) ? top : cwd;
+  return top && isAbsolute(top) && containsCwd(top, cwd) ? top : cwd;
 }
 
 /** The main checkout's directory name, so a worktree takes its repository's name. */
