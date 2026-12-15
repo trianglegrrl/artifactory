@@ -30,12 +30,12 @@ This section runs Artifactory on your machine with mock login, which signs you i
 
 5. Open `http://localhost:8787`. The mock form shows one button per address in `ALLOWED_EMAILS`. Click yours.
 
-6. Publish an artifact through the REST API. Put the secret from your `MACHINE_SECRETS` entry (the part after the colon) in `ARTIFACTORY_SECRET`, and use an address from `ALLOWED_ACCOUNTS` as the account.
+6. Publish an artifact through the REST API. Put the secret from your `MACHINE_SECRETS` entry (the part after the colon) in `ARTIFACTORY_SECRET`, and use an address from `ALLOWED_ACCOUNTS` as the account. The command passes the header to curl on stdin, so the secret never appears in a process argument.
 
    ```sh
    export ARTIFACTORY_SECRET=<your machine secret>
-   curl -sS -X POST http://localhost:8787/api/artifacts \
-     -H "Authorization: Bearer $ARTIFACTORY_SECRET" \
+   printf 'Authorization: Bearer %s\n' "$ARTIFACTORY_SECRET" | curl -sS -X POST http://localhost:8787/api/artifacts \
+     -H @- \
      -H "X-Artifactory-Account: you@example.com" \
      -H "Content-Type: application/json" \
      -d '{"project":"demo","create_project":true,"title":"Hello","files":[{"path":"index.html","content":"<h1>Hello</h1>"}]}'
@@ -95,7 +95,7 @@ This section runs the Node server on a machine in your tailnet and publishes bot
    tailscale serve status
    ```
 
-   The form comes from `tailscale serve --help`: `--https` sets the public port and the last argument is the local target. I did not run these commands. Tailscale's documentation limits serve to ports 443, 8443, and 10000; that limit is unverified here.
+   The form comes from `tailscale serve --help`: `--https` sets the public port and the last argument is the local target. Not run here. Tailscale's documentation limits serve to ports 443, 8443, and 10000; that limit is unverified.
 
 4. Set the two public addresses in `.env`. Use your machine's tailnet name:
 
@@ -105,7 +105,7 @@ This section runs the Node server on a machine in your tailnet and publishes bot
    ```
 
    The two origins share a hostname and differ by port, which the server accepts.
-5. Set `AUTH_MODE=google`, add `https://server.your-tailnet.ts.net/auth/callback` as a redirect URI on the Google OAuth client, and set the credentials as in the previous section. I have not tested Google login with a `ts.net` redirect URI.
+5. Set `AUTH_MODE=google`, add `https://server.your-tailnet.ts.net/auth/callback` as a redirect URI on the Google OAuth client, and set the credentials as in the previous section. Google login with a `ts.net` redirect URI is untested.
 6. Start the server with `npm start`, under a service manager if you want it to restart.
 
 Mock login does not work here. The server refuses `AUTH_MODE=mock` with a non-loopback `HOST`, and it also refuses it when `BASE_URL` is not `localhost` or `127.0.0.1`.
@@ -113,6 +113,8 @@ Mock login does not work here. The server refuses `AUTH_MODE=mock` with a non-lo
 ## Deploy to Cloudflare
 
 This section deploys the Worker with a D1 database, an R2 bucket, and one Durable Object class for shared databases. It needs two hostnames in zones on your Cloudflare account.
+
+The commands in this section were not run here, and the `routes` entry was not tested; check them against the current Wrangler docs before relying on them. Local Worker tests and `wrangler d1 migrations apply --local` did run.
 
 1. Create the D1 database and the R2 bucket:
 
@@ -128,7 +130,7 @@ This section deploys the Worker with a D1 database, an R2 bucket, and one Durabl
    npx wrangler d1 migrations apply artifactory --remote
    ```
 
-4. Set the three secrets. Wrangler prompts for each value. If the Worker does not exist yet, Wrangler offers to create it.
+4. Set the three secrets. Wrangler prompts for each value.
 
    ```sh
    npx wrangler secret put SESSION_SECRET
@@ -160,7 +162,9 @@ To run the Worker locally, copy `.dev.vars.example` to `.dev.vars`, apply the mi
 
 ## Connect your agents
 
-This section sets up each machine that runs an agent. A machine needs a secret from `MACHINE_SECRETS`, the plugin for each agent, and nothing else.
+This section sets up each machine that runs an agent. A machine needs a secret from `MACHINE_SECRETS` and the plugin for each agent. Codex also needs one `codex mcp add` command.
+
+Verified: `claude plugin validate` passes for the Claude Code plugin and the marketplace, and Codex 0.159.2 installs and enables the Codex plugin from a local copy and lists its two skills. Not run here: the `claude plugin marketplace add`, `claude plugin install`, `codex plugin marketplace add`, and `codex plugin add` commands below, a Git URL as the source, the hooks firing in either agent, and a live MCP call from either agent.
 
 1. Set two environment variables in the shell profile of each machine. Use the management address as the URL and that machine's own secret. They belong to the machine, not to an account.
 
@@ -169,7 +173,7 @@ This section sets up each machine that runs an agent. A machine needs a secret f
    export ARTIFACTORY_SECRET=<this machine's secret>
    ```
 
-2. Claude Code: add the marketplace and install the plugin. The source is the path to a checkout of this repository, or its Git URL.
+2. Claude Code: add the marketplace and install the plugin. The source is the path to a checkout of this repository.
 
    ```sh
    claude plugin marketplace add /path/to/artifactory
@@ -178,7 +182,7 @@ This section sets up each machine that runs an agent. A machine needs a secret f
 
    The plugin registers the MCP server at `${ARTIFACTORY_URL}/mcp` with your secret as a bearer token, installs the two skills, and installs a `PreToolUse` hook.
 
-3. Codex: add the marketplace, install the plugin for its skills, and register the server once. Codex does not expand environment variables in a plugin's server URL, so the plugin cannot supply it.
+3. Codex: add the marketplace, install the plugin for its skills and hook, and register the server once. Codex does not expand environment variables in a plugin's server URL, so the plugin cannot supply it.
 
    ```sh
    codex plugin marketplace add /path/to/artifactory
@@ -192,7 +196,7 @@ This section sets up each machine that runs an agent. A machine needs a secret f
 { "project": "symbiotico" }
 ```
 
-The root is the git top-level directory, or the working directory outside a repository. Commit the file so every machine and worktree agrees. In Claude Code, the hook creates the file before the first Artifactory tool call if it is missing. It names the project after the main checkout's directory (a worktree takes its repository's name) and tells the agent to check `project_list` and correct the name if the project exists under another one. In Codex, the skill tells the agent to create the file itself. The server refuses to publish to an unknown project unless the call passes `create_project: true`.
+The root is the git top-level directory, or the working directory outside a repository. Commit the file so every machine and worktree agrees. In Claude Code, the hook creates the file before the first Artifactory tool call if it is missing. It names the project after the main checkout's directory (a worktree takes its repository's name) and tells the agent to check `project_list` and correct the name if the project exists under another one. The Codex plugin ships the same hook, but Codex runs it only after you trust the plugin's hooks. Whenever the file is missing, the skill tells the agent to create it. The server refuses to publish to an unknown project unless the call passes `create_project: true`.
 
 **Account.** Every call carries `account`, the email of the account logged in to the agent. The skill has Claude Code read it from `claude auth status`, so it follows `/login`. The address must be in `ALLOWED_ACCOUNTS`.
 
@@ -250,7 +254,7 @@ This section states who can reach what and the limits you decide on.
 
 - A script in a page, whether a malicious page or a compromised script from an allowlisted CDN, can read and change every project's pages and databases on the content origin while you have a page open. It can send that data out by navigating the browser to another site. The content policy blocks fetches and form posts to other hosts, but no browser policy blocks navigation. Such a script cannot reach the management API, your session, or machine secrets. Narrow `CDN_ALLOWLIST` to the hosts you use, and publish only pages you trust.
 - On a tailnet, the two origins are two ports on one hostname, and browsers share cookies across ports. The cookies are HttpOnly, the API accepts only machine secrets, management pages cannot be read cross-origin, and POSTs check the `Origin` header. Two unrelated hostnames, which Cloudflare allows, separate the origins more strongly. Hostnames that share a parent domain are same-site.
-- Logging out clears the browser's cookie. A copied session token stays valid until it expires, seven days after sign-in. Removing an email from `ALLOWED_EMAILS` revokes its sessions at once. Changing `SESSION_SECRET` ends every session.
+- Logging out clears the browser's session and content cookies. A copied session token stays valid until it expires, seven days after sign-in. Removing an email from `ALLOWED_EMAILS` revokes its sessions at once. Changing `SESSION_SECRET` ends every session.
 - Queries run inline on the Node server, with no timeout. A runaway query can stall the server until it finishes.
 
 ## Development
@@ -265,7 +269,7 @@ npm run typecheck      # tsc for the Node and Workers configs
 npm test -- --coverage # coverage for the Node tests
 ```
 
-The Workers runtime does not support V8 coverage, so coverage covers the Node tests only.
+The Workers runtime does not support V8 coverage, so the coverage figure covers the Node tests only. It excludes `src/cloudflare`, which the Workers tests exercise without coverage measurement.
 
 ```
 src/core/        domain logic, SQL guard, and the store interfaces
