@@ -144,6 +144,13 @@ export function describeDatabaseEngine(
     test('TCL-style variables are rejected', async () => {
       await e.create('d1');
       await expect(e.exec('d1', [{ sql: 'SELECT $a(--)' }])).rejects.toBeInstanceOf(ValidationError);
+      await expect(e.exec('d1', [{ sql: 'SELECT ?1$a(--)', params: ['x'] }])).rejects.toThrow(/Named variables/);
+    });
+
+    test('a $ inside an identifier is part of the identifier, not a variable', async () => {
+      await e.create('d1');
+      const [s] = await e.exec('d1', [{ sql: 'SELECT x$a FROM (SELECT 7 AS "x$a")' }]);
+      expect(s.rows).toEqual([[7]]);
     });
 
     test('returns safe integers as numbers and keeps blobs as bytes', async () => {
