@@ -53,8 +53,8 @@ async function readUpload(c: Context): Promise<{ meta: unknown; files: FileInput
   return { meta, files };
 }
 
-const MAX_REQUEST_BYTES = 64 * 1024 * 1024;
-const limitBody = bodyLimit({
+export const MAX_REQUEST_BYTES = 64 * 1024 * 1024;
+export const limitBody = bodyLimit({
   maxSize: MAX_REQUEST_BYTES,
   onError: (c) => fail(c, 413, 'The request body is larger than 64 MB.'),
 });

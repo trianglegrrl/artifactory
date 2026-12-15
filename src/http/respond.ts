@@ -38,12 +38,15 @@ export function errorResponse(c: Context, err: unknown): Response {
   return fail(c, 500, 'Internal error');
 }
 
-/** Sets the headers every management response carries; sets no CORS header. */
+/**
+ * Sets the headers every management response carries; sets no CORS header. It sets them after the handler
+ * runs, so they also reach a Response a handler builds itself, such as the MCP handler's.
+ */
 export const securityHeaders: MiddlewareHandler = async (c, next) => {
+  await next();
   c.header('X-Content-Type-Options', 'nosniff');
   c.header('Cross-Origin-Resource-Policy', 'same-origin');
   c.header('Referrer-Policy', 'no-referrer');
-  await next();
 };
 
 /**

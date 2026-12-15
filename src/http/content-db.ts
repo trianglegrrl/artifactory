@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { ValidationError } from '../core/errors';
 import type { Actor } from '../core/types';
 import { requireDbViewer, type ContentEnv } from './content-auth';
+import { jsonSafeRows } from './json-rows';
 import type { AppDeps } from './management';
 import { fail, ok } from './respond';
 import { requireSameOrigin } from './session';
@@ -22,17 +23,6 @@ async function jsonBody(c: Context): Promise<unknown> {
   } catch {
     throw new ValidationError('The request body must be valid JSON.');
   }
-}
-
-function toBase64(bytes: Uint8Array): string {
-  let binary = '';
-  for (const b of bytes) binary += String.fromCharCode(b);
-  return btoa(binary);
-}
-
-/** Returns rows with each BLOB value as a standard base64 string, so the result serializes as JSON. */
-function jsonSafeRows(rows: unknown[][]): unknown[][] {
-  return rows.map((row) => row.map((value) => (value instanceof Uint8Array ? toBase64(value) : value)));
 }
 
 /**

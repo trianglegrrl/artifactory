@@ -12,34 +12,46 @@ function decodeBase64(path: string, text: string): Uint8Array {
 }
 
 const fileSchema = z.strictObject({
-  path: z.string(),
-  content: z.string().nullable(),
-  encoding: z.enum(['utf8', 'base64']).default('utf8'),
+  path: z.string().describe('File path inside the artifact, such as "index.html".'),
+  content: z.string().nullable().describe('File content; null removes the file from the new version.'),
+  encoding: z.enum(['utf8', 'base64']).default('utf8').describe('How content is encoded: utf8 (default) or base64 for binary files.'),
 });
+
+const forceField = z.boolean().optional().describe('Overwrite even when base_version is stale. Prefer reading and merging.');
+const labelField = z.string().optional().describe('Short note naming this version.');
 
 const metaFields = {
-  project: z.string(),
-  artifact_id: z.string().optional(),
-  create_project: z.boolean().optional(),
-  title: z.string().optional(),
-  description: z.string().optional(),
-  label: z.string().optional(),
-  base_version: z.number().int().optional(),
-  force: z.boolean().optional(),
+  project: z.string().describe('Project slug the artifact belongs to.'),
+  artifact_id: z.string().optional().describe('Artifact to update; leave out to create a new artifact.'),
+  create_project: z.boolean().optional().describe('Create the project if it does not exist.'),
+  title: z.string().optional().describe('Artifact title shown in the gallery.'),
+  description: z.string().optional().describe('One-sentence summary of the artifact.'),
+  label: labelField,
+  base_version: z.number().int().optional().describe('Version you last read; required with artifact_id.'),
+  force: forceField,
 };
 
-export const publishSchema = z.strictObject({ ...metaFields, files: z.array(fileSchema) });
+export const publishSchema = z.strictObject({
+  ...metaFields,
+  files: z.array(fileSchema).describe('Files to add, replace, or remove; files not listed carry over from the base version.'),
+});
 export const uploadMetaSchema = z.strictObject(metaFields);
 export const editSchema = z.strictObject({
-  path: z.string(),
-  edits: z.array(z.strictObject({ old_str: z.string(), new_str: z.string() })),
-  base_version: z.number().int(),
-  force: z.boolean().optional(),
-  label: z.string().optional(),
+  path: z.string().describe('Path of the file to edit.'),
+  edits: z.array(z.strictObject({
+    old_str: z.string().describe('Exact text to replace; must occur once in the file.'),
+    new_str: z.string().describe('Replacement text.'),
+  })).describe('Replacements applied in order.'),
+  base_version: z.number().int().describe('Version you last read.'),
+  force: forceField,
+  label: labelField,
 });
-export const createDbSchema = z.strictObject({ name: z.string() });
+export const createDbSchema = z.strictObject({ name: z.string().describe('Database name, unique within the project.') });
 export const querySchema = z.strictObject({
-  statements: z.array(z.strictObject({ sql: z.string(), params: z.array(z.unknown()).optional() })),
+  statements: z.array(z.strictObject({
+    sql: z.string().describe('One SQL statement.'),
+    params: z.array(z.unknown()).optional().describe('Values for the positional ? placeholders, in order.'),
+  })).describe('Statements to run in order, in one transaction.'),
 });
 
 type Meta = z.infer<typeof uploadMetaSchema>;
