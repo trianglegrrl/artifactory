@@ -13,16 +13,23 @@ export type Config = {
 
 type Env = Record<string, string | undefined>;
 
-const REQUIRED = ['BASE_URL', 'CONTENT_URL', 'ALLOWED_EMAILS', 'ALLOWED_ACCOUNTS', 'SESSION_SECRET'];
+const REQUIRED = ['BASE_URL', 'CONTENT_URL', 'ALLOWED_EMAILS', 'ALLOWED_ACCOUNTS', 'SESSION_SECRET', 'MACHINE_SECRETS'];
 const MIN_SECRET_LENGTH = 32;
-const DEFAULT_CDN_ALLOWLIST = ['cdn.jsdelivr.net', 'cdnjs.cloudflare.com', 'unpkg.com', 'esm.sh'];
+const DEFAULT_CDN_ALLOWLIST = [
+  'cdn.jsdelivr.net', 'unpkg.com', 'cdnjs.cloudflare.com',
+  'esm.sh', 'fonts.googleapis.com', 'fonts.gstatic.com',
+];
 
 function splitList(value: string | undefined): string[] {
   return (value ?? '').split(',').map((item) => item.trim()).filter((item) => item !== '');
 }
 
 function parseMachines(value: string | undefined): Config['machines'] {
-  return splitList(value).map((entry) => {
+  const entries = splitList(value);
+  if (entries.length === 0) {
+    throw new Error('MACHINE_SECRETS must list at least one name:secret entry.');
+  }
+  return entries.map((entry) => {
     const colon = entry.indexOf(':');
     if (colon <= 0 || colon === entry.length - 1) {
       throw new Error('MACHINE_SECRETS entries must look like name:secret.');
