@@ -47,13 +47,13 @@ export const securityHeaders: MiddlewareHandler = async (c, next) => {
 };
 
 /**
- * Adds a strict Content-Security-Policy to HTML responses. form-action also lists the content
- * origin because Chrome applies it to redirects, and Log out redirects there.
+ * Adds a strict Content-Security-Policy to HTML responses. It sets no script-src, so default-src 'none'
+ * blocks all script. form-action also lists the content origin because Chrome applies it to redirects, and Log out redirects there.
  */
 export function htmlPolicy(contentUrl: string): MiddlewareHandler {
   const policy = [
     "default-src 'none'", "style-src 'unsafe-inline'", `form-action 'self' ${new URL(contentUrl).origin}`,
-    "base-uri 'none'", "frame-ancestors 'none'", "script-src 'unsafe-inline'",
+    "base-uri 'none'", "frame-ancestors 'none'",
   ].join('; ');
   return async (c, next) => {
     await next();

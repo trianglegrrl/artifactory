@@ -37,7 +37,7 @@ export function ProjectListPage({ viewer, projects }: { viewer: Viewer; projects
 }
 
 type ProjectProps = {
-  viewer: Viewer; slug: string; artifacts: ArtifactView[]; databases: { record: DatabaseRecord; tables: number }[];
+  viewer: Viewer; slug: string; artifacts: ArtifactView[]; databases: { record: DatabaseRecord; tables: number | null }[];
 };
 
 export function ProjectPage({ viewer, slug, artifacts, databases }: ProjectProps) {
@@ -65,7 +65,7 @@ export function ProjectPage({ viewer, slug, artifacts, databases }: ProjectProps
               <span class="main">
                 <a href={`/projects/${encodeURIComponent(slug)}/databases/${encodeURIComponent(record.name)}`}>{record.name}</a>
               </span>
-              <span class="meta">{plural(tables, 'table')}</span>
+              <span class="meta">{tables === null ? '-' : plural(tables, 'table')}</span>
             </li>
           ))}
         </ul>
@@ -74,13 +74,15 @@ export function ProjectPage({ viewer, slug, artifacts, databases }: ProjectProps
   );
 }
 
-const CONFIRM = "return confirm('Delete this artifact and all its versions?')";
-
 function DeleteForm({ id }: { id: string }) {
   return (
-    <form method="post" action={`/artifacts/${encodeURIComponent(id)}/delete`} onsubmit={CONFIRM}>
-      <button class="danger" type="submit">Delete</button>
-    </form>
+    <details>
+      <summary>Delete</summary>
+      <p>This permanently deletes the artifact and all its versions.</p>
+      <form method="post" action={`/artifacts/${encodeURIComponent(id)}/delete`}>
+        <button class="danger" type="submit">Delete permanently</button>
+      </form>
+    </details>
   );
 }
 
