@@ -46,7 +46,8 @@ export const securityHeaders: MiddlewareHandler = async (c, next) => {
   await next();
   c.header('X-Content-Type-Options', 'nosniff');
   c.header('Cross-Origin-Resource-Policy', 'same-origin');
-  c.header('Referrer-Policy', 'no-referrer');
+  // Not no-referrer: a browser then sends `Origin: null` on form POSTs, and the same-origin check refuses them.
+  c.header('Referrer-Policy', 'same-origin');
 };
 
 /**

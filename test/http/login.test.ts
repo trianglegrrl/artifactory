@@ -324,7 +324,8 @@ describe('logout and origin checks', () => {
 });
 
 describe('referrer policy', () => {
-  test('every management response carries Referrer-Policy: no-referrer', async () => {
+  // Chrome sends `Origin: null` on a form POST from a no-referrer page, which the same-origin check refuses.
+  test('every management response carries Referrer-Policy: same-origin', async () => {
     const { deps, app } = await setup();
     const responses = [
       await app.request('/', { headers: { cookie: await sessionCookie(deps) } }),
@@ -333,7 +334,7 @@ describe('referrer policy', () => {
       await app.request('/nowhere'),
     ];
     expect(responses.map((r) => r.status)).toEqual([200, 302, 403, 404]);
-    for (const res of responses) expect(res.headers.get('referrer-policy')).toBe('no-referrer');
+    for (const res of responses) expect(res.headers.get('referrer-policy')).toBe('same-origin');
   });
 });
 
