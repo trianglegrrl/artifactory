@@ -1,0 +1,101 @@
+export type Config = {
+  baseUrl: string;
+  contentUrl: string;
+  authMode: 'google' | 'mock';
+  googleClientId?: string;
+  googleClientSecret?: string;
+  allowedEmails: string[];
+  allowedAccounts: string[];
+  sessionSecret: string;
+  machines: { name: string; secret: string }[];
+  cdnAllowlist: string[];
+};
+
+type Env = Record<string, string | undefined>;
+
+const REQUIRED = ['BASE_URL', 'CONTENT_URL', 'ALLOWED_EMAILS', 'ALLOWED_ACCOUNTS', 'SESSION_SECRET'];
+const MIN_SECRET_LENGTH = 32;
+const DEFAULT_CDN_ALLOWLIST = ['cdn.jsdelivr.net', 'cdnjs.cloudflare.com', 'unpkg.com', 'esm.sh'];
+
+function splitList(value: string | undefined): string[] {
+  return (value ?? '').split(',').map((item) => item.trim()).filter((item) => item !== '');
+}
+
+function parseMachines(value: string | undefined): Config['machines'] {
+  return splitList(value).map((entry) => {
+    const colon = entry.indexOf(':');
+    if (colon <= 0 || colon === entry.length - 1) {
+      throw new Error('MACHINE_SECRETS entries must look like name:secret.');
+    }
+    return { name: entry.slice(0, colon), secret: entry.slice(colon + 1) };
+  });
+}
+
+function isLocalhost(url: string): boolean {
+  const { hostname } = new URL(url);
+  return hostname === 'localhost' || hostname === '127.0.0.1';
+}
+
+function parseUrl(name: string, value: string): URL {
+  try {
+    return new URL(value);
+  } catch {
+    throw new Error(`${name} must be a valid URL.`);
+  }
+}
+
+function parseAuthMode(value: string | undefined): Config['authMode'] {
+  const mode = value?.trim() || 'google';
+  if (mode !== 'google' && mode !== 'mock') {
+    throw new Error('AUTH_MODE must be "google" or "mock".');
+  }
+  return mode;
+}
+
+function checkOrigins(env: Env, authMode: Config['authMode']): string[] {
+  const problems: string[] = [];
+  const base = parseUrl('BASE_URL', env.BASE_URL!);
+  const content = parseUrl('CONTENT_URL', env.CONTENT_URL!);
+  if (base.origin === content.origin) {
+    problems.push('BASE_URL and CONTENT_URL must differ in origin.');
+  }
+  if (authMode === 'mock' && !isLocalhost(env.BASE_URL!)) {
+    problems.push('AUTH_MODE mock works only when BASE_URL is localhost or 127.0.0.1.');
+  }
+  return problems;
+}
+
+function checkGoogle(env: Env, authMode: Config['authMode']): string[] {
+  if (authMode !== 'google') return [];
+  return ['GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET']
+    .filter((name) => !env[name])
+    .map((name) => `${name} is required when AUTH_MODE is google.`);
+}
+
+export function loadConfig(env: Env): Config {
+  const missing = REQUIRED.filter((name) => !env[name]);
+  if (missing.length > 0) {
+    throw new Error(`Missing required settings: ${missing.join(', ')}.`);
+  }
+  const authMode = parseAuthMode(env.AUTH_MODE);
+  const problems = [...checkOrigins(env, authMode), ...checkGoogle(env, authMode)];
+  if (env.SESSION_SECRET!.length < MIN_SECRET_LENGTH) {
+    problems.push(`SESSION_SECRET must be at least ${MIN_SECRET_LENGTH} characters.`);
+  }
+  if (problems.length > 0) {
+    throw new Error(problems.join(' '));
+  }
+  const cdn = splitList(env.CDN_ALLOWLIST);
+  return {
+    baseUrl: env.BASE_URL!,
+    contentUrl: env.CONTENT_URL!,
+    authMode,
+    googleClientId: env.GOOGLE_CLIENT_ID,
+    googleClientSecret: env.GOOGLE_CLIENT_SECRET,
+    allowedEmails: splitList(env.ALLOWED_EMAILS).map((e) => e.toLowerCase()),
+    allowedAccounts: splitList(env.ALLOWED_ACCOUNTS).map((e) => e.toLowerCase()),
+    sessionSecret: env.SESSION_SECRET!,
+    machines: parseMachines(env.MACHINE_SECRETS),
+    cdnAllowlist: cdn.length > 0 ? cdn : DEFAULT_CDN_ALLOWLIST,
+  };
+}
