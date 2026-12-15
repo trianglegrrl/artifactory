@@ -7,7 +7,7 @@ export const MAX_ROWS = 1000;
 
 /** Keywords that would let a statement leave its transaction or reach another database or file. */
 const FORBIDDEN_FIRST_WORDS = new Set([
-  'BEGIN', 'COMMIT', 'END', 'ROLLBACK', 'SAVEPOINT', 'RELEASE', 'ATTACH', 'DETACH', 'PRAGMA', 'VACUUM',
+  'BEGIN', 'COMMIT', 'END', 'EXPLAIN', 'ROLLBACK', 'SAVEPOINT', 'RELEASE', 'ATTACH', 'DETACH', 'PRAGMA', 'VACUUM',
 ]);
 
 const WORD_CHAR = /[A-Za-z0-9_$]/;
@@ -39,31 +39,41 @@ function skipComment(sql: string, start: number): number {
   return end + 2;
 }
 
-/** Splits SQL into words, semicolons, and other tokens, dropping comments, whitespace, and string contents. */
-function tokenize(sql: string): Token[] {
+/**
+ * Splits SQL into words, semicolons, and other tokens, dropping comments, whitespace, and string contents.
+ * `visible` is the SQL text outside comments, string literals included.
+ */
+function tokenize(sql: string): { tokens: Token[]; visible: string } {
   const tokens: Token[] = [];
+  const visible: string[] = [];
   let i = 0;
   while (i < sql.length) {
     const ch = sql[i];
     if (ch in QUOTES) {
-      i = skipQuoted(sql, i);
+      const end = skipQuoted(sql, i);
+      visible.push(sql.slice(i, end));
+      i = end;
       tokens.push({ kind: 'other' });
     } else if ((ch === '-' && sql[i + 1] === '-') || (ch === '/' && sql[i + 1] === '*')) {
       i = skipComment(sql, i);
+      visible.push(' ');
     } else if (ch === ';') {
       tokens.push({ kind: 'semi' });
+      visible.push(ch);
       i += 1;
     } else if (WORD_CHAR.test(ch)) {
       let j = i;
       while (j < sql.length && WORD_CHAR.test(sql[j])) j += 1;
       tokens.push({ kind: 'word', text: sql.slice(i, j).toUpperCase() });
+      visible.push(sql.slice(i, j));
       i = j;
     } else {
       if (!/\s/.test(ch)) tokens.push({ kind: 'other' });
+      visible.push(ch);
       i += 1;
     }
   }
-  return tokens;
+  return { tokens, visible: visible.join('') };
 }
 
 const wordAt = (tokens: Token[], i: number): string | undefined => {
@@ -109,13 +119,25 @@ function checkSingleStatement(tokens: Token[]): void {
   }
 }
 
+const PRAGMA_MESSAGE =
+  'PRAGMA is unavailable, including pragma_* functions. Use the schema call for introspection, ' +
+  'and pass text that contains the word "pragma" as a bound parameter.';
+
+function checkShape(statement: Statement): void {
+  const s = statement as { sql?: unknown; params?: unknown } | null;
+  if (typeof s?.sql !== 'string') throw new ValidationError('Each statement needs an sql string.');
+  if (s.params !== undefined && !Array.isArray(s.params)) throw new ValidationError('params must be an array.');
+}
+
 function checkStatement(statement: Statement): void {
+  checkShape(statement);
   const bytes = new TextEncoder().encode(statement.sql).length;
   if (bytes > MAX_SQL_BYTES) throw new ValidationError(`A statement may be at most ${MAX_SQL_BYTES} bytes.`);
   if ((statement.params?.length ?? 0) > MAX_PARAMS) {
     throw new ValidationError(`A statement may bind at most ${MAX_PARAMS} parameters.`);
   }
-  const tokens = tokenize(statement.sql);
+  const { tokens, visible } = tokenize(statement.sql);
+  if (/pragma/i.test(visible)) throw new ValidationError(PRAGMA_MESSAGE);
   if (tokens.length === 0 || tokens.every((t) => t.kind === 'semi')) {
     throw new ValidationError('A statement must not be empty.');
   }
