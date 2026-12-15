@@ -1,5 +1,6 @@
 import { NotFoundError } from './errors';
 import { checkDatabaseName } from './ids';
+import { firstWord } from './sql-guard';
 import type {
   Actor, DatabaseEngine, DatabaseRecord, MetadataStore, Statement, StatementResult, TableSchema,
 } from './types';
@@ -12,6 +13,7 @@ export type DatabaseDeps = {
 };
 
 const MAX_DETAIL_LENGTH = 500;
+const SCHEMA_CHANGE_WORDS: ReadonlySet<string> = new Set(['CREATE', 'DROP', 'ALTER']);
 
 async function audit(d: DatabaseDeps, actor: Actor, action: string, target: string, detail: string | null = null) {
   await d.meta.addAudit({
@@ -59,10 +61,33 @@ export async function dbDrop(d: DatabaseDeps, actor: Actor, project: string, nam
   await audit(d, actor, 'database.drop', targetOf(actor, project, name));
 }
 
-/** The SQL of the statements that changed rows, joined and truncated; never includes bound parameters. */
+/** Schema changes report no written rows, so they count as writes by their first word. */
+const isWrite = (s: Statement, r: StatementResult | undefined): boolean =>
+  (r?.rowsWritten ?? 0) > 0 || SCHEMA_CHANGE_WORDS.has(firstWord(s.sql));
+
+/** The SQL of the statements that changed rows or schema, joined and truncated; never includes bound parameters. */
 function writeDetail(statements: Statement[], results: StatementResult[]): string | null {
-  const written = statements.filter((_, i) => (results[i]?.rowsWritten ?? 0) > 0).map((s) => s.sql);
+  const written = statements.filter((s, i) => isWrite(s, results[i])).map((s) => s.sql);
   return written.length > 0 ? written.join('; ').slice(0, MAX_DETAIL_LENGTH) : null;
+}
+
+/** Walks `cause` to the driver error's code. */
+function rootCode(err: unknown): string | undefined {
+  let current: unknown = err;
+  let code: string | undefined;
+  for (let depth = 0; current && typeof current === 'object' && depth < 10; depth += 1) {
+    const c = (current as { code?: unknown }).code;
+    if (typeof c === 'string' || typeof c === 'number') code = String(c);
+    current = (current as { cause?: unknown }).cause;
+  }
+  return code;
+}
+
+/** One line with no message, SQL, or parameters: driver errors embed all three. */
+function auditFailureLine(action: string, target: string, err: unknown): string {
+  const name = err instanceof Error ? err.name : typeof err;
+  const code = rootCode(err);
+  return `Audit write failed: action=${action} target=${target} error=${name}${code ? ` code=${code}` : ''}`;
 }
 
 export async function dbQuery(
@@ -76,7 +101,7 @@ export async function dbQuery(
       await audit(d, actor, 'database.write', targetOf(actor, project, name), detail);
     } catch (err) {
       // The write already committed; the caller still gets its result.
-      console.error(`Audit write failed for database.write on ${project}/${name}:`, err);
+      console.error(auditFailureLine('database.write', targetOf(actor, project, name), err));
     }
   }
   return results;

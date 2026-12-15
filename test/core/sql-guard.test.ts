@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { ValidationError } from '../../src/core/errors';
-import { checkStatements } from '../../src/core/sql-guard';
+import { checkStatements, firstWord } from '../../src/core/sql-guard';
 
 const bad = (sql: string, params?: unknown[]) =>
   expect(() => checkStatements([{ sql, params }])).toThrow(ValidationError);
@@ -134,4 +134,13 @@ describe('checkStatements', () => {
     ok('SELECT "@x", [#y], `:z` FROM t'); ok('SELECT a$b FROM t'); ok('SELECT 1 -- $a(');
   });
   test('rejects an empty list', () => { expect(() => checkStatements([])).toThrow(ValidationError); });
+});
+
+describe('firstWord', () => {
+  test('returns the ASCII-uppercased first word past comments and whitespace', () => {
+    expect(firstWord('drop table t')).toBe('DROP');
+    expect(firstWord('/* c */ DROP TABLE t')).toBe('DROP');
+    expect(firstWord('-- note\n  alter table t add column c')).toBe('ALTER');
+    expect(firstWord('SELECT 1')).toBe('SELECT');
+  });
 });

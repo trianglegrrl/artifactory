@@ -99,6 +99,26 @@ describe('databases', () => {
     expect(e.detail).toBe('INSERT INTO t (name) VALUES (?)');
   });
 
+  test.each([
+    ['DROP TABLE t'],
+    ['ALTER TABLE t ADD COLUMN c TEXT'],
+    ['CREATE TABLE u (id)'],
+    ['CREATE TRIGGER tr AFTER INSERT ON t BEGIN SELECT 1; END'],
+    ['/* c */ DROP TABLE t'],
+  ])('DDL "%s" is audited as a write', async (sql) => {
+    await withTable();
+    await svc.dbQuery(actor, 'p', 'd', [{ sql }]);
+    const [e] = await meta.listAudit(1);
+    expect(e).toMatchObject({ action: 'database.write', target: 'p/d', detail: sql });
+  });
+
+  test('a batch mixing a SELECT and a DROP audits only the DROP', async () => {
+    await withTable();
+    await svc.dbQuery(actor, 'p', 'd', [{ sql: 'SELECT * FROM t' }, { sql: 'DROP TABLE t' }]);
+    const [e] = await meta.listAudit(1);
+    expect(e.detail).toBe('DROP TABLE t');
+  });
+
   test('a query that only reads is not audited', async () => {
     await withTable();
     const before = await meta.listAudit(100);
@@ -119,7 +139,22 @@ describe('databases', () => {
     const broken = { ...meta, addAudit: async () => { throw new Error('audit down'); } } as MetadataStore;
     const res = await build(engine, broken).dbQuery(actor, 'p', 'd', [{ sql: "INSERT INTO t (name) VALUES ('a')" }]);
     expect(res[0].rowsWritten).toBe(1);
-    expect(log).toHaveBeenCalled();
+    expect(log).toHaveBeenCalledTimes(1);
+  });
+
+  test('the audit failure log carries no SQL, parameter, or message text', async () => {
+    await withTable();
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const sql = 'INSERT INTO t (name) VALUES (?)';
+    const cause = Object.assign(new Error(`failed ${sql} params topsecret-param`), { code: 'SQLITE_BUSY' });
+    const err = new Error(`Failed query: ${sql} params: topsecret-param`, { cause });
+    err.name = 'DrizzleQueryError';
+    const broken = { ...meta, addAudit: async () => { throw err; } } as MetadataStore;
+    await build(engine, broken).dbQuery(actor, 'p', 'd', [{ sql, params: ['topsecret-param'] }]);
+    expect(log).toHaveBeenCalledTimes(1);
+    const [line, ...rest] = log.mock.calls[0];
+    expect(rest).toEqual([]);
+    expect(line).toBe('Audit write failed: action=database.write target=p/d error=DrizzleQueryError code=SQLITE_BUSY');
   });
 
   test('drop removes the record and the data, and is audited', async () => {
