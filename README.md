@@ -209,7 +209,7 @@ This section lists the MCP tools and points to the skills that teach agents to u
 | `artifact_publish` | Create an artifact, or publish a new version of one, from a list of files. Pass `artifact_id` and `base_version` to update. |
 | `artifact_edit` | Replace exact text in one file and publish the result as a new version. |
 | `artifact_read` | Read an artifact's metadata, URL, file list, and the text of the files you name. |
-| `artifact_list` | List artifacts with their URLs and current versions, optionally for one project. |
+| `artifact_list` | List artifacts with their URLs, current versions, and last authors, optionally for one project. It leaves out file lists; `artifact_read` returns them. |
 | `artifact_versions` | List every version with its account, machine, label, and time. |
 | `artifact_delete` | Delete an artifact and all its versions. |
 | `project_list` | List projects. |

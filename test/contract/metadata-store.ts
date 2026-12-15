@@ -98,6 +98,17 @@ export function describeMetadataStore(name: string, make: () => Promise<Metadata
       expect((await store.listArtifacts()).map((a) => a.id)).toEqual(['new', 'other', 'old']);
     });
 
+    test('listArtifacts returns the author of each current version in one call', async () => {
+      await store.createVersion(artifact('a1'), version('a1', 1, { account: 'old@example.com', machine: 'm1' }), []);
+      const next = artifact('a1', 'p1', { currentVersion: 2, updatedAt: T1 });
+      await store.createVersion(next, version('a1', 2, { account: 'new@example.com', machine: 'm2' }), []);
+      await store.createVersion(artifact('a2'), version('a2', 1, { account: 'b@example.com', machine: 'm3' }), []);
+      expect(await store.listArtifacts('p1')).toEqual([
+        { ...next, lastAuthor: { account: 'new@example.com', machine: 'm2' } },
+        { ...artifact('a2'), lastAuthor: { account: 'b@example.com', machine: 'm3' } },
+      ]);
+    });
+
     test('deleteArtifact returns only unreferenced hashes', async () => {
       await store.createVersion(artifact('a1'), version('a1'), [file('a1', 'a.txt', 'shared'), file('a1', 'b.txt', 'only-a1')]);
       await store.createVersion(artifact('a2'), version('a2'), [file('a2', 'a.txt', 'shared')]);

@@ -3,7 +3,7 @@ import type { BaseSQLiteDatabase } from 'drizzle-orm/sqlite-core';
 import { ConflictError, ValidationError } from './errors';
 import * as s from './schema';
 import type {
-  Artifact, AuditEntry, DatabaseRecord, FileRow, MetadataStore, Project, ProjectSummary, Version,
+  Artifact, ArtifactListing, AuditEntry, DatabaseRecord, FileRow, MetadataStore, Project, ProjectSummary, Version,
 } from './types';
 
 /** Any Drizzle SQLite database: sync better-sqlite3 or async D1. Queries are always awaited. */
@@ -116,10 +116,17 @@ function artifactReads(db: DrizzleSqlite): Omit<Artifacts, 'createVersion' | 'de
     },
 
     async listArtifacts(project) {
-      const query = db.select().from(s.artifacts);
-      const rows: Artifact[] = await (project === undefined ? query : query.where(eq(s.artifacts.project, project)))
-        .orderBy(desc(s.artifacts.updatedAt), desc(s.artifacts.id)).limit(MAX_ROWS);
-      return rows;
+      const query = db.select({ artifact: s.artifacts, account: s.versions.account, machine: s.versions.machine })
+        .from(s.artifacts)
+        .leftJoin(s.versions, and(
+          eq(s.versions.artifactId, s.artifacts.id), eq(s.versions.number, s.artifacts.currentVersion),
+        ));
+      const rows: { artifact: Artifact; account: string | null; machine: string | null }[] = await (
+        project === undefined ? query : query.where(eq(s.artifacts.project, project))
+      ).orderBy(desc(s.artifacts.updatedAt), desc(s.artifacts.id)).limit(MAX_ROWS);
+      return rows.map((r): ArtifactListing => ({
+        ...r.artifact, lastAuthor: { account: r.account ?? '', machine: r.machine ?? '' },
+      }));
     },
 
     async listVersions(artifactId) {

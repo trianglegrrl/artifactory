@@ -1,4 +1,4 @@
-import type { ArtifactView } from '../core/service';
+import type { ArtifactSummary, ArtifactView } from '../core/service';
 import type { DatabaseRecord, ProjectSummary, TableSchema, Version } from '../core/types';
 import { Layout } from './layout';
 import { relativeTime } from './time';
@@ -37,7 +37,7 @@ export function ProjectListPage({ viewer, projects }: { viewer: Viewer; projects
 }
 
 type ProjectProps = {
-  viewer: Viewer; slug: string; artifacts: ArtifactView[]; databases: { record: DatabaseRecord; tables: number | null }[];
+  viewer: Viewer; slug: string; artifacts: ArtifactSummary[]; databases: { record: DatabaseRecord; tables: number | null }[];
 };
 
 export function ProjectPage({ viewer, slug, artifacts, databases }: ProjectProps) {
