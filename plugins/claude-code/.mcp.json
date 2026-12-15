@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "artifactory": {
+      "type": "http",
+      "url": "${ARTIFACTORY_URL}/mcp",
+      "headers": {
+        "Authorization": "Bearer ${ARTIFACTORY_SECRET}"
+      }
+    }
+  }
+}

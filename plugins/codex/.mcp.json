@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "artifactory": {
+      "type": "http",
+      "url": "${ARTIFACTORY_URL}/mcp",
+      "bearer_token_env_var": "ARTIFACTORY_SECRET"
+    }
+  }
+}
