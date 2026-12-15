@@ -1,0 +1,19 @@
+# Copy to .dev.vars for `npm run dev:worker`. In production, set each secret with `wrangler secret put NAME`.
+# Public URL of the management app; under wrangler dev, localhost on the dev port.
+BASE_URL=http://localhost:8787
+# Public URL of the content app; under wrangler dev, 127.0.0.1 on the same port, so the two hosts keep separate cookies.
+CONTENT_URL=http://127.0.0.1:8787
+# Login method: google, or mock for local testing (mock works only when BASE_URL is localhost).
+AUTH_MODE=mock
+# Google OAuth client id; required when AUTH_MODE is google.
+GOOGLE_CLIENT_ID=
+# Google OAuth client secret; required when AUTH_MODE is google.
+GOOGLE_CLIENT_SECRET=
+# Comma-separated emails allowed to sign in to the gallery and view pages.
+ALLOWED_EMAILS=you@example.com
+# Comma-separated accounts that machines may act for through the API and MCP.
+ALLOWED_ACCOUNTS=you@example.com
+# Key that signs session cookies and handoff codes; at least 32 characters.
+SESSION_SECRET=change-me-32-characters-minimum-xxxx
+# Comma-separated name:secret pairs, one per machine; each secret at least 32 characters and unique.
+MACHINE_SECRETS=laptop:change-me-32-characters-minimum-yyyy

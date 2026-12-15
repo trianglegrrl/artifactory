@@ -59,7 +59,8 @@ async function servePage(c: Context, deps: AppDeps): Promise<Response> {
   if (target.path !== INDEX) return c.body(file.bytes as Uint8Array<ArrayBuffer>, 200);
   const artifact = await deps.meta.getArtifact(target.artifactId);
   if (!artifact) return notFoundText(c);
-  return c.body(injectScript(new TextDecoder('utf-8', { ignoreBOM: true }).decode(file.bytes), artifact.project, artifact.id), 200);
+  const text = new TextDecoder('utf-8', { fatal: false, ignoreBOM: true }).decode(file.bytes);
+  return c.body(injectScript(text, artifact.project, artifact.id), 200);
 }
 
 /** Sets the headers every content response carries, the policy included, so any HTML file is covered; sets no CORS header. */

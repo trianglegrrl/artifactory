@@ -150,6 +150,14 @@ describe('databases', () => {
     expect(schema.data[0].name).toBe('t');
     expect((await app.request(`${db}/notes`, { method: 'DELETE', headers: headers() })).status).toBe(200);
   });
+  test('a query returns BLOB values as base64 strings', async () => {
+    await app.request('/api/artifacts', json(publishBody()));
+    const db = '/api/projects/demo/databases';
+    await app.request(db, json({ name: 'bin' }));
+    const q = await app.request(`${db}/bin/query`, json({ statements: [{ sql: "SELECT x'00ff10' AS b" }] }));
+    expect(q.status).toBe(200);
+    expect((await body(q)).data[0].rows).toEqual([[Buffer.from([0, 255, 16]).toString('base64')]]);
+  });
   test('lists projects', async () => {
     await app.request('/api/artifacts', json(publishBody()));
     const res = await body(await app.request('/api/projects', { headers: headers({ authorization: `Bearer ${DESK_SECRET}` }) }));
