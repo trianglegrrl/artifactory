@@ -241,9 +241,10 @@ describe('edit', () => {
     const run = (oldStr: string) => svc.edit(actor, {
       artifactId: a.id, path: 'index.html', baseVersion: 1, edits: [{ oldStr, newStr: 'z' }],
     });
-    await expect(run('q')).rejects.toThrow(/not found/i);
-    await expect(run('x')).rejects.toThrow(/2 times|twice/i);
-    await expect(run('')).rejects.toBeInstanceOf(ValidationError);
+    // Messages name the field as callers send it: old_str.
+    await expect(run('q')).rejects.toThrow(/old_str not found/);
+    await expect(run('x')).rejects.toThrow(/old_str occurs 2 times/);
+    await expect(run('')).rejects.toThrow(/empty old_str/);
     expect(await svc.versions(a.id)).toHaveLength(1);
   });
 

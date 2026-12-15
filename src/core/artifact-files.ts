@@ -85,11 +85,11 @@ function countOccurrences(text: string, needle: string): number {
 export function applyEdits(path: string, text: string, edits: readonly { oldStr: string; newStr: string }[]): string {
   let out = text;
   edits.forEach((e, i) => {
-    if (e.oldStr === '') throw new ValidationError(`Edit ${i + 1} has an empty oldStr.`);
+    if (e.oldStr === '') throw new ValidationError(`Edit ${i + 1} has an empty old_str.`);
     const n = countOccurrences(out, e.oldStr);
-    if (n === 0) throw new ValidationError(`Edit ${i + 1}: oldStr not found in "${path}".`);
+    if (n === 0) throw new ValidationError(`Edit ${i + 1}: old_str not found in "${path}".`);
     if (n > 1) {
-      throw new ValidationError(`Edit ${i + 1}: oldStr occurs ${n} times in "${path}"; add context so it matches once.`);
+      throw new ValidationError(`Edit ${i + 1}: old_str occurs ${n} times in "${path}"; add context so it matches once.`);
     }
     out = out.replace(e.oldStr, () => e.newStr);
   });
