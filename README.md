@@ -219,7 +219,7 @@ This section lists the MCP tools and points to the skills that teach agents to u
 | `database_query` | Run a list of SQL statements in order, in one transaction. |
 | `database_schema` | Show a database's tables, columns, and indexes. |
 
-An update that names a stale `base_version` fails with a conflict that names the current version and its author; the agent reads, merges, and publishes again. Files are limited to 10 MB each and 50 MB per publish. For large or binary files, the skill uses the REST upload at `/api/artifacts/upload`.
+An update that names a stale `base_version` fails with a conflict that names the current version and its author; the agent reads, merges, and publishes again. Files are limited to 10 MB each and 50 MB per publish. A title is limited to 200 characters, a description to 2,000, and a label to 100. A file cannot be named `v` or sit under `v/`, because the version route `/a/<id>/v/<n>/` would shadow it. For large or binary files, the skill uses the REST upload at `/api/artifacts/upload`.
 
 A shared database belongs to a project. Every agent and every page in that project reads and writes it. The server injects `window.artifactory` into each page it serves, with `query(database, sql, params)` and `schema(database)`. The `artifactory` skill covers publishing, updating, and conflicts. The `artifactory-database` skill covers databases and `window.artifactory`. Both are in `plugins/skills/`.
 

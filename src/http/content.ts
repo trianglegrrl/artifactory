@@ -29,7 +29,7 @@ function parseVersion(text: string): number | null {
 
 /**
  * Parses `/a/<id>[/v/<n>]/<path>` from the raw, still-encoded pathname. Returns null for anything
- * malformed. A file named `v` or under `v/` is shadowed by the version route.
+ * malformed. Publish rejects a file named `v` or under `v/`, which the version route would shadow.
  */
 function parsePagePath(pathname: string, search: string): PageTarget | null {
   const [, , artifactId, ...rest] = pathname.split('/');

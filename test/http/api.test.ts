@@ -245,6 +245,37 @@ describe('hardening', () => {
     expect(await body(res)).toEqual({ success: false, data: null, error: expect.any(String) });
     expect(res.headers.get('x-content-type-options')).toBe('nosniff');
   });
+  test.each([
+    ['an edit', '/api/artifacts/x/edit'],
+    ['a database query', '/api/projects/demo/databases/d/query'],
+    ['a database create', '/api/projects/demo/databases'],
+  ])('%s body over 64 MB is a 413', async (_name, path) => {
+    const res = await app.request(path, {
+      method: 'POST', headers: headers({ 'content-type': 'application/json', 'content-length': String(65 * 1024 * 1024) }),
+      body: '{}',
+    });
+    expect(res.status).toBe(413);
+  });
+  test('the body limit runs behind auth: an oversized body without a secret is a 401', async () => {
+    const res = await app.request('/api/artifacts/x/edit', {
+      method: 'POST', headers: { 'content-type': 'application/json', 'content-length': String(65 * 1024 * 1024) }, body: '{}',
+    });
+    expect(res.status).toBe(401);
+  });
+  test.each([
+    ['title', { title: 't'.repeat(201) }],
+    ['description', { description: 'd'.repeat(2001) }],
+    ['label', { label: 'l'.repeat(101) }],
+  ])('rejects a %s over its length limit', async (_field, extra) => {
+    const res = await app.request('/api/artifacts', json(publishBody(extra)));
+    expect(res.status).toBe(400);
+  });
+  test('accepts a title, description, and label at their length limits', async () => {
+    const res = await app.request('/api/artifacts', json(publishBody({
+      title: 't'.repeat(200), description: 'd'.repeat(2000), label: 'l'.repeat(100),
+    })));
+    expect(res.status).toBe(200);
+  });
   test('a 500 response carries the security headers', async () => {
     const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
     deps.service.projects = async () => { throw new Error('boom'); };
