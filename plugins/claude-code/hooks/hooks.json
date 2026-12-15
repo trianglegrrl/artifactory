@@ -1,0 +1,17 @@
+{
+  "description": "Create .artifactory.json at the project root before the first Artifactory tool call.",
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "^mcp__plugin_artifactory_artifactory__",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/ensure-project.mjs\"",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,41 @@
+{
+  "name": "artifactory",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "test": "vitest run",
+    "test:workers": "vitest run --config vitest.workers.config.ts",
+    "test:all": "npm test && npm run test:workers",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.workers.json",
+    "start": "tsx --env-file-if-exists=.env src/node/server.ts",
+    "dev": "tsx watch --env-file-if-exists=.env src/node/server.ts",
+    "dev:worker": "wrangler dev",
+    "build:plugins": "node scripts/build-plugins.mjs"
+  },
+  "dependencies": {
+    "@hono/node-server": "^2.1.13",
+    "@modelcontextprotocol/hono": "^2.0.2",
+    "@modelcontextprotocol/server": "^2.5.0",
+    "arctic": "^3.7.0",
+    "better-sqlite3": "^13.2.0",
+    "drizzle-orm": "^0.45.4",
+    "hono": "^4.13.27",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@cloudflare/vitest-pool-workers": "^0.23.0",
+    "@cloudflare/workers-types": "^5.20261214.1",
+    "@modelcontextprotocol/client": "^2.5.0",
+    "@types/better-sqlite3": "^9.6.0",
+    "@types/node": "^22.20.8",
+    "@vitest/coverage-v8": "^4.1.12",
+    "tsx": "^4.23.16",
+    "typescript": "^7.0.2",
+    "vitest": "^4.1.12",
+    "wrangler": "^4.173.1"
+  }
+}
