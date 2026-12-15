@@ -110,7 +110,7 @@ function artifactReadTools(server: McpServer, ctx: ToolContext): void {
     }),
   });
   register(server, ctx, 'artifact_list', {
-    description: 'List artifacts with their urls and current versions. Pass project to list one project only.',
+    description: 'List artifacts with their urls, current versions, and last authors. File lists are left out; artifact_read returns them. Pass project to list one project only.',
     schema: z.strictObject({ account, project: projectSlug.optional() }),
     annotations: READ_ONLY,
     run: (a) => service.list(a.project),

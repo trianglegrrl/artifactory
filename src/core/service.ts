@@ -5,8 +5,8 @@ import type {
   Actor, DatabaseEngine, DatabaseRecord, ProjectSummary, Statement, StatementResult, TableSchema, Version,
 } from './types';
 
-export type { ArtifactView, EditInput, FileInput, PublishInput } from './artifacts';
-import type { ArtifactView, EditInput, PublishInput } from './artifacts';
+export type { ArtifactSummary, ArtifactView, EditInput, FileInput, PublishInput } from './artifacts';
+import type { ArtifactSummary, ArtifactView, EditInput, PublishInput } from './artifacts';
 
 export type ServiceDeps = ArtifactDeps & { engine: DatabaseEngine };
 
@@ -15,7 +15,7 @@ export interface Service {
   edit(actor: Actor, input: EditInput): Promise<ArtifactView>;
   read(artifactId: string, opts?: { version?: number; paths?: string[] }): Promise<ArtifactView & { contents: Record<string, string> }>;
   file(artifactId: string, version: number | undefined, path: string): Promise<{ bytes: Uint8Array; contentType: string } | null>;
-  list(project?: string): Promise<ArtifactView[]>;
+  list(project?: string): Promise<ArtifactSummary[]>;
   versions(artifactId: string): Promise<Version[]>;
   remove(actor: Actor, artifactId: string): Promise<void>;
   projects(): Promise<ProjectSummary[]>;

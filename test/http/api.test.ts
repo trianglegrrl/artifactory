@@ -118,6 +118,8 @@ describe('artifacts', () => {
     const { data } = await body(await app.request('/api/artifacts', json(publishBody())));
     const list = await body(await app.request('/api/artifacts?project=demo', { headers: headers() }));
     expect(list.data).toHaveLength(1);
+    expect(list.data[0]).not.toHaveProperty('files');
+    expect(list.data[0].lastAuthor).toEqual({ account: 'a@x.com', machine: 'laptop' });
     const del = await app.request(`/api/artifacts/${data.id}`, { method: 'DELETE', headers: headers() });
     expect(del.status).toBe(200);
     expect((await app.request(`/api/artifacts/${data.id}`, { headers: headers() })).status).toBe(404);

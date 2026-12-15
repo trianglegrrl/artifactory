@@ -302,11 +302,34 @@ describe('read, file, list', () => {
     expect(await svc.list()).toHaveLength(2);
     const inP = await svc.list('p');
     expect(inP).toHaveLength(1);
-    expect(inP[0]?.files).toHaveLength(1);
-    expect(inP[0]?.lastAuthor.account).toBe('a@x.com');
+    expect(inP[0]).not.toHaveProperty('files');
+    expect(inP[0]?.lastAuthor).toEqual({ account: 'a@x.com', machine: 'laptop' });
+    expect(inP[0]?.url).toBe(`http://content.test/a/${inP[0]?.id}/`);
     const projects = await svc.projects();
     expect(projects.map((p) => [p.slug, p.artifactCount])).toEqual([['p', 1], ['q', 1]]);
   });
+});
+
+test('list makes the same number of store calls for one artifact or many', async () => {
+  const counted = { count: 0 };
+  const counting = new Proxy(meta, {
+    get(target, key, receiver) {
+      const value = Reflect.get(target, key, receiver);
+      if (typeof value !== 'function') return value;
+      return (...args: unknown[]) => { counted.count += 1; return value.apply(target, args); };
+    },
+  });
+  const listing = createService({
+    meta: counting, blobs, engine: openNodeEngine(join(dir, 'dbs')), now: () => new Date(), newId: () => 'x', contentUrl: 'http://content.test',
+  });
+  await first();
+  await listing.list('p');
+  const forOne = counted.count;
+  for (let i = 0; i < 20; i++) await first();
+  counted.count = 0;
+  expect(await listing.list('p')).toHaveLength(21);
+  expect(counted.count).toBe(forOne);
+  expect(counted.count).toBeLessThanOrEqual(2);
 });
 
 describe('remove', () => {

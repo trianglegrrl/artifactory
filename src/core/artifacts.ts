@@ -5,7 +5,7 @@ import {
 import { ConflictError, NotFoundError, ValidationError } from './errors';
 import { checkProjectSlug } from './ids';
 import type {
-  Actor, Artifact, BlobStore, FileRow, MetadataStore, Project, ProjectSummary, Version,
+  Actor, Artifact, ArtifactListing, BlobStore, FileRow, MetadataStore, Project, ProjectSummary, Version,
 } from './types';
 
 export type { FileInput } from './artifact-files';
@@ -18,10 +18,11 @@ export type ArtifactDeps = {
   contentUrl: string;
 };
 
-export type ArtifactView = Artifact & {
-  url: string;
+/** What list views show: no file list, so listing costs one store call however many artifacts there are. */
+export type ArtifactSummary = ArtifactListing & { url: string };
+
+export type ArtifactView = ArtifactSummary & {
   files: { path: string; contentType: string; size: number }[];
-  lastAuthor: { account: string; machine: string };
 };
 
 export type PublishInput = {
@@ -219,9 +220,9 @@ export async function file(
   return row && bytes ? { bytes, contentType: row.contentType } : null;
 }
 
-export async function list(d: ArtifactDeps, project?: string): Promise<ArtifactView[]> {
+export async function list(d: ArtifactDeps, project?: string): Promise<ArtifactSummary[]> {
   const artifacts = await d.meta.listArtifacts(project);
-  return Promise.all(artifacts.map((a) => viewAt(d, a)));
+  return artifacts.map((a) => ({ ...a, url: artifactUrl(d.contentUrl, a.id) }));
 }
 
 export function versions(d: ArtifactDeps, artifactId: string): Promise<Version[]> {
