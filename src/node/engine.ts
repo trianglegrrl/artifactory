@@ -2,11 +2,11 @@ import Database from 'better-sqlite3';
 import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { ConflictError, NotFoundError, ValidationError } from '../core/errors';
+import { isHiddenTable, META_TABLE } from '../core/internal-tables';
 import { checkStatements, MAX_ROWS } from '../core/sql-guard';
 import type { DatabaseEngine, Statement, StatementResult, TableSchema } from '../core/types';
 
 const ID_PATTERN = /^[a-z0-9]+$/;
-const HIDDEN_TABLE = /^(sqlite_|__cf_|__miniflare_)/;
 
 const BAD_INPUT_CODES = /^SQLITE_(ERROR|CONSTRAINT.*|MISMATCH|RANGE|TOOBIG)$/;
 
@@ -47,16 +47,25 @@ function runStatement(db: Database.Database, s: Statement): StatementResult {
   return { columns, rows, rowsWritten: totalChanges(db) - before, truncated };
 }
 
+/** SQLite compares table names without regard to ASCII case. */
+const hasMetaTable = (db: Database.Database): boolean =>
+  db.prepare("SELECT 1 FROM sqlite_master WHERE lower(name) = ?").get(META_TABLE) !== undefined;
+
 /**
  * Runs the statements in one transaction. Throws ValidationError and runs nothing further if a statement ends
  * the transaction; this backs up the SQL guard, since SQLite refuses ATTACH and VACUUM only inside a transaction.
+ * Rolls back a batch that creates the reserved marker table, as the Cloudflare engine, where it exists, does.
  */
 export function runBatch(db: Database.Database, statements: Statement[]): StatementResult[] {
-  return db.transaction(() => statements.map((s) => {
-    const result = runStatement(db, s);
-    if (!db.inTransaction) throw new ValidationError('A statement ended the transaction.');
-    return result;
-  }))();
+  return db.transaction(() => {
+    const results = statements.map((s) => {
+      const result = runStatement(db, s);
+      if (!db.inTransaction) throw new ValidationError('A statement ended the transaction.');
+      return result;
+    });
+    if (hasMetaTable(db)) throw new ValidationError(`The table name ${META_TABLE} is reserved.`);
+    return results;
+  })();
 }
 
 /** True for errors caused by the caller's SQL or parameters, as opposed to I/O or resource failures. */
@@ -119,7 +128,7 @@ export function openNodeEngine(dir: string): DatabaseEngine {
 function readSchema(db: Database.Database): TableSchema[] {
   const tables = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name").all() as { name: string }[];
   return tables
-    .filter((t) => !HIDDEN_TABLE.test(t.name))
+    .filter((t) => !isHiddenTable(t.name))
     .map(({ name }) => {
       const columns = (db.prepare('SELECT name, type, "notnull", pk FROM pragma_table_info(?) ORDER BY cid').all(name) as
         { name: string; type: string; notnull: number; pk: number }[])

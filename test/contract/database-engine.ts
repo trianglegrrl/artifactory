@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, test } from 'vitest';
 import { ConflictError, NotFoundError, ValidationError } from '../../src/core/errors';
+import { isHiddenTable } from '../../src/core/internal-tables';
 import type { DatabaseEngine } from '../../src/core/types';
 
 export type EngineContractOptions = {
@@ -99,7 +100,7 @@ export function describeDatabaseEngine(
       ]);
       const schema = await e.schema('d1');
       expect(schema.map((t) => t.name)).toEqual(['t']);
-      expect(schema.some((t) => /^(sqlite_|__cf_|__miniflare_)/.test(t.name))).toBe(false);
+      expect(schema.some((t) => isHiddenTable(t.name))).toBe(false);
       expect(schema[0].columns).toEqual([
         { name: 'id', type: 'INTEGER', notNull: false, primaryKey: true },
         { name: 'name', type: 'TEXT', notNull: true, primaryKey: false },
@@ -108,6 +109,23 @@ export function describeDatabaseEngine(
       expect(schema[0].indexes).toContainEqual({ name: 't_name', unique: true, columns: ['name'] });
       expect(schema[0].indexes).toContainEqual({ name: 't_age_name', unique: false, columns: ['age', 'name'] });
     });
+
+    test('schema shows user tables that only resemble internal names', async () => {
+      await e.create('d1');
+      await e.exec('d1', [
+        { sql: 'CREATE TABLE __cf_users (x INTEGER)' },
+        { sql: 'CREATE TABLE __miniflare_notes (x INTEGER)' },
+      ]);
+      expect((await e.schema('d1')).map((t) => t.name)).toEqual(['__cf_users', '__miniflare_notes']);
+    });
+
+    test.each(['CREATE TABLE __artifactory_meta (x INTEGER)', 'CREATE TABLE __ARTIFACTORY_META (x INTEGER)'])(
+      'the marker table name is reserved: %s fails and rolls back', async (sql) => {
+        await e.create('d1');
+        const batch = [{ sql: 'CREATE TABLE kept (x INTEGER)' }, { sql }];
+        await expect(e.exec('d1', batch)).rejects.toBeInstanceOf(ValidationError);
+        expect(await e.schema('d1')).toEqual([]);
+      });
 
     test('databases are isolated', async () => {
       await e.create('d1');
