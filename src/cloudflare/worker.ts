@@ -1,6 +1,6 @@
 import { createService } from '../core/service';
 import { newId } from '../core/ids';
-import { loadConfig } from '../http/config';
+import { ConfigError, loadConfig } from '../http/config';
 import { createContentApp } from '../http/content';
 import { createGoogleClient } from '../http/google';
 import { createManagementApp } from '../http/management';
@@ -16,7 +16,11 @@ export type Env = {
   SHARED_DB: DurableObjectNamespace<SharedDatabase>;
 };
 
+const NOT_CONFIGURED = 'Artifactory is not configured. See the server log.';
+const TEXT = { 'content-type': 'text/plain; charset=utf-8' };
+
 type Apps = {
+  managementHostname: string;
   contentHostname: string;
   management: ReturnType<typeof createManagementApp>;
   content: ReturnType<typeof createContentApp>;
@@ -28,8 +32,19 @@ function stringSettings(env: Env): Record<string, string> {
   return Object.fromEntries(entries.filter((entry): entry is [string, string] => typeof entry[1] === 'string'));
 }
 
+/** URL hostnames are already lowercase and portless; this also drops one trailing dot (`example.com.`). */
+function hostnameOf(url: string): string {
+  const { hostname } = new URL(url);
+  return hostname.endsWith('.') ? hostname.slice(0, -1) : hostname;
+}
+
 function buildApps(env: Env): Apps {
   const config = loadConfig(stringSettings(env));
+  const managementHostname = hostnameOf(config.baseUrl);
+  const contentHostname = hostnameOf(config.contentUrl);
+  if (managementHostname === contentHostname) {
+    throw new ConfigError('BASE_URL and CONTENT_URL must use different hostnames, because the Worker routes by hostname.');
+  }
   const meta = openD1Metadata(env.DB);
   const now = () => new Date();
   const service = createService({
@@ -38,16 +53,30 @@ function buildApps(env: Env): Apps {
   const google = config.authMode === 'google' ? createGoogleClient(config) : undefined;
   const deps = { service, meta, config, now, ...(google && { google }) };
   return {
-    contentHostname: new URL(config.contentUrl).hostname,
+    managementHostname,
+    contentHostname,
     management: createManagementApp(deps),
     content: createContentApp(deps),
   };
 }
 
+function logStartupFailure(err: unknown): void {
+  if (err instanceof ConfigError) console.error(`Artifactory is not configured: ${err.message}`);
+  else console.error('Artifactory failed to start:', err);
+}
+
+/** Picks the app for an exact hostname match; any other host gets neither. */
+function appFor(apps: Apps, url: string) {
+  const hostname = hostnameOf(url);
+  if (hostname === apps.managementHostname) return apps.management;
+  if (hostname === apps.contentHostname) return apps.content;
+  return undefined;
+}
+
 /**
  * Returns a fetch handler that builds both apps on its first request and reuses them after, since env is stable
- * for the life of an isolate. A configuration error answers 500 naming the settings (never their values) and is
- * retried on the next request.
+ * for the life of an isolate. A startup failure answers a fixed 500 body, logs the detail, and is retried on the
+ * next request.
  */
 export function createFetchHandler() {
   let apps: Apps | undefined;
@@ -55,11 +84,11 @@ export function createFetchHandler() {
     try {
       apps ??= buildApps(env);
     } catch (err) {
-      const message = `Artifactory is not configured: ${(err as Error).message}`;
-      console.error(message);
-      return new Response(message, { status: 500, headers: { 'content-type': 'text/plain; charset=utf-8' } });
+      logStartupFailure(err);
+      return new Response(NOT_CONFIGURED, { status: 500, headers: TEXT });
     }
-    const app = new URL(request.url).hostname === apps.contentHostname ? apps.content : apps.management;
+    const app = appFor(apps, request.url);
+    if (!app) return new Response('Not found.', { status: 404, headers: TEXT });
     return app.fetch(request, env, ctx);
   };
 }

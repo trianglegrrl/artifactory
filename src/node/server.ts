@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createService } from '../core/service';
 import { newId } from '../core/ids';
-import { loadConfig, type Config } from '../http/config';
+import { ConfigError, loadConfig, type Config } from '../http/config';
 import { createContentApp } from '../http/content';
 import { createGoogleClient } from '../http/google';
 import { createManagementApp, type AppDeps } from '../http/management';
@@ -15,7 +15,12 @@ import { openNodeMetadata } from './metadata';
 
 type Env = Record<string, string | undefined>;
 
-export type RunningServer = { close(): Promise<void>; ports: { management: number; content: number } };
+export type RunningServer = {
+  close(): Promise<void>;
+  /** The address both listeners are bound to, as the operating system reports it. */
+  host: string;
+  ports: { management: number; content: number };
+};
 
 type NodeSettings = { config: Config; dataDir: string; host: string; port: number; contentPort: number };
 
@@ -23,12 +28,13 @@ const MIGRATIONS_DIR = fileURLToPath(new URL('../../migrations', import.meta.url
 const DEFAULT_HOST = '127.0.0.1';
 const DEFAULT_PORT = 8787;
 const DEFAULT_CONTENT_PORT = 8788;
+const LOOPBACK_HOSTS = ['127.0.0.1', '::1', 'localhost'];
 
 function parsePort(name: string, value: string | undefined, fallback: number): number {
   const text = value?.trim();
   if (!text) return fallback;
   const port = Number(text);
-  if (!/^\d+$/.test(text) || port > 65535) throw new Error(`${name} must be a whole number from 0 to 65535.`);
+  if (!/^\d+$/.test(text) || port > 65535) throw new ConfigError(`${name} must be a whole number from 0 to 65535.`);
   return port;
 }
 
@@ -43,13 +49,17 @@ function readSettings(env: Env): NodeSettings {
     configError = err as Error;
   }
   if (!dataDir) {
-    throw new Error(['Missing required setting: DATA_DIR.', configError?.message].filter(Boolean).join(' '));
+    throw new ConfigError(['Missing required setting: DATA_DIR.', configError?.message].filter(Boolean).join(' '));
   }
   if (!config) throw configError;
+  const host = env.HOST?.trim() || DEFAULT_HOST;
+  if (config.authMode === 'mock' && !LOOPBACK_HOSTS.includes(host)) {
+    throw new ConfigError('AUTH_MODE mock requires HOST to be a loopback address.');
+  }
   return {
     config,
     dataDir,
-    host: env.HOST?.trim() || DEFAULT_HOST,
+    host,
     port: parsePort('PORT', env.PORT, DEFAULT_PORT),
     contentPort: parsePort('CONTENT_PORT', env.CONTENT_PORT, DEFAULT_CONTENT_PORT),
   };
@@ -89,10 +99,14 @@ function stop(server: Server): Promise<void> {
   });
 }
 
-const portOf = (server: Server): number => {
+function addressOf(server: Server): { host: string; port: number } {
   const address = server.address();
-  return typeof address === 'object' && address !== null ? address.port : 0;
-};
+  if (typeof address !== 'object' || address === null) throw new Error('The server is not listening on a TCP port.');
+  return { host: address.address, port: address.port };
+}
+
+/** Formats an http URL, bracketing an IPv6 host. */
+const urlFor = (host: string, port: number) => `http://${host.includes(':') ? `[${host}]` : host}:${port}`;
 
 /** Starts the management app on PORT and the content app on CONTENT_PORT, both bound to HOST. */
 export async function startNode(env: Env): Promise<RunningServer> {
@@ -110,8 +124,8 @@ export async function startNode(env: Env): Promise<RunningServer> {
     await close();
     throw err;
   }
-  const [management, content] = servers as [Server, Server];
-  return { close, ports: { management: portOf(management), content: portOf(content) } };
+  const [management, content] = servers.map(addressOf);
+  return { close, host: management!.host, ports: { management: management!.port, content: content!.port } };
 }
 
 async function main(): Promise<void> {
@@ -122,9 +136,8 @@ async function main(): Promise<void> {
     console.error(`Artifactory did not start: ${(err as Error).message}`);
     process.exit(1);
   }
-  const host = process.env.HOST?.trim() || DEFAULT_HOST;
-  console.log(`Management app listening on http://${host}:${running.ports.management}`);
-  console.log(`Content app listening on http://${host}:${running.ports.content}`);
+  console.log(`Management app listening on ${urlFor(running.host, running.ports.management)}`);
+  console.log(`Content app listening on ${urlFor(running.host, running.ports.content)}`);
   const shutdown = () => {
     running.close().then(() => process.exit(0), (err: Error) => {
       console.error(`Artifactory did not shut down cleanly: ${err.message}`);

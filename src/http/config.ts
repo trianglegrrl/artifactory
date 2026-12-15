@@ -13,6 +13,11 @@ export type Config = {
 
 type Env = Record<string, string | undefined>;
 
+/** A setting is missing or invalid. Messages name settings and entry positions, never values. */
+export class ConfigError extends Error {
+  override name = 'ConfigError';
+}
+
 const REQUIRED = ['BASE_URL', 'CONTENT_URL', 'ALLOWED_EMAILS', 'ALLOWED_ACCOUNTS', 'SESSION_SECRET', 'MACHINE_SECRETS'];
 const MIN_SECRET_LENGTH = 32;
 const DEFAULT_CDN_ALLOWLIST = [
@@ -32,19 +37,23 @@ function parseMachineEntry(entry: string): Machine | undefined {
   return { name: entry.slice(0, colon).trim(), secret: entry.slice(colon + 1).trim() };
 }
 
+/** Entries are identified by 1-based position so no parsed text (which may be a secret) reaches a message. */
 function checkMachines(machines: Machine[]): string[] {
   const problems: string[] = [];
-  const names = new Set<string>();
-  const secrets = new Set<string>();
-  for (const { name, secret } of machines) {
+  const names = new Map<string, number>();
+  const secrets = new Map<string, number>();
+  machines.forEach(({ name, secret }, i) => {
+    const entry = `MACHINE_SECRETS entry ${i + 1}`;
     if (secret.length < MIN_SECRET_LENGTH) {
-      problems.push(`MACHINE_SECRETS secret for machine ${name} must be at least ${MIN_SECRET_LENGTH} characters.`);
+      problems.push(`${entry} has a secret shorter than ${MIN_SECRET_LENGTH} characters.`);
     }
-    if (names.has(name)) problems.push(`MACHINE_SECRETS lists the machine name ${name} more than once.`);
-    if (secrets.has(secret)) problems.push(`MACHINE_SECRETS gives machine ${name} a secret that another machine already uses.`);
-    names.add(name);
-    secrets.add(secret);
-  }
+    const sameName = names.get(name);
+    if (sameName !== undefined) problems.push(`${entry} repeats the machine name of entry ${sameName}.`);
+    const sameSecret = secrets.get(secret);
+    if (sameSecret !== undefined) problems.push(`${entry} repeats the secret of entry ${sameSecret}.`);
+    if (sameName === undefined) names.set(name, i + 1);
+    if (sameSecret === undefined) secrets.set(secret, i + 1);
+  });
   return problems;
 }
 
@@ -54,8 +63,10 @@ function parseMachines(value: string | undefined): { machines: Machine[]; proble
     return { machines: [], problems: ['MACHINE_SECRETS must list at least one name:secret entry.'] };
   }
   const parsed = entries.map(parseMachineEntry);
-  if (parsed.some((m) => m === undefined)) {
-    return { machines: [], problems: ['MACHINE_SECRETS entries must look like name:secret.'] };
+  const malformed = parsed.flatMap((m, i) => (m === undefined ? [i + 1] : []));
+  if (malformed.length > 0) {
+    const positions = malformed.map((n) => `entry ${n}`).join(', ');
+    return { machines: [], problems: [`MACHINE_SECRETS ${positions} must look like name:secret.`] };
   }
   const machines = parsed as Machine[];
   return { machines, problems: checkMachines(machines) };
@@ -70,14 +81,14 @@ function parseUrl(name: string, value: string): URL {
   try {
     return new URL(value);
   } catch {
-    throw new Error(`${name} must be a valid URL.`);
+    throw new ConfigError(`${name} must be a valid URL.`);
   }
 }
 
 function parseAuthMode(value: string | undefined): Config['authMode'] {
   const mode = value?.trim() || 'google';
   if (mode !== 'google' && mode !== 'mock') {
-    throw new Error('AUTH_MODE must be "google" or "mock".');
+    throw new ConfigError('AUTH_MODE must be "google" or "mock".');
   }
   return mode;
 }
@@ -110,7 +121,7 @@ export function loadConfig(rawEnv: Env): Config {
   const env = trimValues(rawEnv);
   const missing = REQUIRED.filter((name) => !env[name]);
   if (missing.length > 0) {
-    throw new Error(`Missing required settings: ${missing.join(', ')}.`);
+    throw new ConfigError(`Missing required settings: ${missing.join(', ')}.`);
   }
   const authMode = parseAuthMode(env.AUTH_MODE);
   const { machines, problems: machineProblems } = parseMachines(env.MACHINE_SECRETS);
@@ -119,7 +130,7 @@ export function loadConfig(rawEnv: Env): Config {
     problems.push(`SESSION_SECRET must be at least ${MIN_SECRET_LENGTH} characters.`);
   }
   if (problems.length > 0) {
-    throw new Error(problems.join(' '));
+    throw new ConfigError(problems.join(' '));
   }
   const cdn = splitList(env.CDN_ALLOWLIST);
   return {

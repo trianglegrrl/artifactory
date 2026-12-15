@@ -90,6 +90,16 @@ describe('startNode', () => {
     expect(page.headers.get('content-security-policy')).toBeTruthy();
   });
 
+  test('binds to 127.0.0.1 by default and reports the bound host', async () => {
+    const { host } = await start();
+    expect(host).toBe('127.0.0.1');
+  });
+
+  test('refuses mock login on a host that is not loopback', async () => {
+    await expect(startNode({ ...baseEnv, DATA_DIR: dataDir, HOST: '0.0.0.0', PORT: '0', CONTENT_PORT: '0' }))
+      .rejects.toThrow('AUTH_MODE mock requires HOST to be a loopback address.');
+  });
+
   test('refuses to start without DATA_DIR and names it', async () => {
     await expect(startNode({ ...baseEnv, PORT: '0', CONTENT_PORT: '0' })).rejects.toThrow(/DATA_DIR/);
   });

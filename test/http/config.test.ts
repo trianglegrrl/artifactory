@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { loadConfig } from '../../src/http/config';
+import { ConfigError, loadConfig } from '../../src/http/config';
 
 const S1 = 'a'.repeat(32);
 const S2 = 'b'.repeat(32);
@@ -57,23 +57,54 @@ test('accepts a missing AUTH_MODE as google and rejects unknown modes', () => {
   expect(c.authMode).toBe('google');
   expect(() => loadConfig({ ...good, AUTH_MODE: 'oauth' })).toThrow(/AUTH_MODE/);
 });
-test('rejects a short machine secret and names the machine, not the secret', () => {
-  const run = () => loadConfig({ ...good, MACHINE_SECRETS: `laptop:${S1},desk:shortsecret` });
-  expect(run).toThrow(/desk/);
-  expect(run).toThrow(/32/);
-  expect(run).not.toThrow(/shortsecret/);
+/** Returns the message loadConfig throws for `env`, failing the test when it does not throw. */
+function errorFor(env: Record<string, string>): Error {
+  try {
+    loadConfig(env);
+  } catch (err) {
+    return err as Error;
+  }
+  throw new Error('loadConfig accepted the settings.');
+}
+test('rejects a short machine secret and names its position, not its name or secret', () => {
+  const err = errorFor({ ...good, MACHINE_SECRETS: `laptop:${S1},desk:shortsecret` });
+  expect(err.message).toMatch(/MACHINE_SECRETS entry 2 .*32/);
+  expect(err.message).not.toContain('shortsecret');
+  expect(err.message).not.toContain('desk');
 });
-test('rejects duplicate machine names and duplicate secrets without echoing secrets', () => {
-  const dupName = () => loadConfig({ ...good, MACHINE_SECRETS: `laptop:${S1},laptop:${S2}` });
-  expect(dupName).toThrow(/MACHINE_SECRETS.*laptop/s);
-  const dupSecret = () => loadConfig({ ...good, MACHINE_SECRETS: `laptop:${S1},desk:${S1}` });
-  expect(dupSecret).toThrow(/MACHINE_SECRETS/);
-  expect(dupSecret).not.toThrow(new RegExp(S1));
+test('rejects duplicate machine names and duplicate secrets by position, without echoing either', () => {
+  const dupName = errorFor({ ...good, MACHINE_SECRETS: `laptop:${S1},laptop:${S2}` });
+  expect(dupName.message).toMatch(/MACHINE_SECRETS entry 2 .*entry 1/);
+  expect(dupName.message).not.toContain('laptop');
+  const dupSecret = errorFor({ ...good, MACHINE_SECRETS: `laptop:${S1},desk:${S1}` });
+  expect(dupSecret.message).toMatch(/MACHINE_SECRETS entry 2 .*entry 1/);
+  expect(dupSecret.message).not.toContain(S1);
+});
+test('does not echo a malformed machine entry', () => {
+  const entry = 'justasecretwithnocolonxxxxxxxxxxxxxxxxxxxx';
+  const err = errorFor({ ...good, MACHINE_SECRETS: `laptop:${S1},${entry}` });
+  expect(err.message).toMatch(/MACHINE_SECRETS entry 2/);
+  expect(err.message).not.toContain(entry);
+});
+test('names settings, never their values, for bad URLs and auth modes', () => {
+  const badUrl = errorFor({ ...good, BASE_URL: 'not a url secretish' });
+  expect(badUrl.message).toContain('BASE_URL');
+  expect(badUrl.message).not.toContain('secretish');
+  const badMode = errorFor({ ...good, AUTH_MODE: 'oauthsecretish' });
+  expect(badMode.message).toContain('AUTH_MODE');
+  expect(badMode.message).not.toContain('oauthsecretish');
+});
+test('throws ConfigError for every problem', () => {
+  for (const env of [{}, { ...good, BASE_URL: 'nope' }, { ...good, AUTH_MODE: 'x' }, { ...good, MACHINE_SECRETS: 'x' }]) {
+    const err = errorFor(env);
+    expect(err).toBeInstanceOf(ConfigError);
+    expect(err.name).toBe('ConfigError');
+  }
 });
 test('treats whitespace-only required values as missing', () => {
   expect(() => loadConfig({ ...good, BASE_URL: '   ' })).toThrow(/Missing.*BASE_URL/);
 });
 test('reports machine problems together with other problems', () => {
   expect(() => loadConfig({ ...good, SESSION_SECRET: 'short', MACHINE_SECRETS: 'desk:tiny' }))
-    .toThrow(/SESSION_SECRET.*desk|desk.*SESSION_SECRET/s);
+    .toThrow(/SESSION_SECRET.*entry 1|entry 1.*SESSION_SECRET/s);
 });
