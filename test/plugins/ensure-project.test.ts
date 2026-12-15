@@ -20,9 +20,9 @@ afterEach(() => {
 });
 
 /** Runs the hook with `input` on stdin; a string goes as-is, anything else as JSON. */
-function runHook(input: unknown): { status: number | null; stdout: string } {
+function runHook(input: unknown, env: NodeJS.ProcessEnv = process.env): { status: number | null; stdout: string } {
   const text = typeof input === 'string' ? input : JSON.stringify(input);
-  const result = spawnSync(process.execPath, [SCRIPT], { input: text, encoding: 'utf8', timeout: 10_000 });
+  const result = spawnSync(process.execPath, [SCRIPT], { input: text, encoding: 'utf8', timeout: 10_000, env });
   return { status: result.status, stdout: result.stdout };
 }
 
@@ -129,6 +129,19 @@ describe('ensure-project hook', () => {
     expect(status).toBe(0);
     expect(stdout).toBe('');
     expect(readdirSync(dir)).toEqual([]);
+  });
+
+  test('never runs a git program planted in the project directory', () => {
+    const dir = makeDir('planted');
+    const marker = join(base, 'planted-git-ran');
+    const script = `#!/bin/sh\necho ran > "${marker}"\n`;
+    writeFileSync(join(dir, 'git'), script, { mode: 0o755 });
+    writeFileSync(join(dir, 'git.cmd'), `@echo ran > "${marker}"\r\n`, { mode: 0o755 });
+    // An empty PATH entry means "the current directory", the lookup a planted git would exploit.
+    const { status } = runHook(hookInput(dir), { ...process.env, PATH: `:${process.env.PATH ?? ''}` });
+    expect(status).toBe(0);
+    expect(existsSync(marker)).toBe(false);
+    expect(projectFile(dir)).toEqual({ project: 'planted' });
   });
 
   test('leaves no temporary file behind', () => {

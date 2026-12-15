@@ -28,11 +28,17 @@ function readCwd() {
   }
 }
 
-/** Git's trimmed output, or null when git is missing, fails, or times out. */
-function git(cwd, args) {
+/**
+ * Git's trimmed output for `dir`, or null when git is missing, fails, or times out. The project directory
+ * is untrusted, so it is passed with -C and never used as the process cwd, where a planted `git` could be
+ * found by a PATH lookup (an empty PATH entry, or the Windows current-directory search).
+ */
+function git(dir, args) {
   try {
-    const out = execFileSync('git', args, {
-      cwd, encoding: 'utf8', timeout: GIT_TIMEOUT_MS, stdio: ['ignore', 'pipe', 'ignore'],
+    const out = execFileSync('git', ['-C', dir, ...args], {
+      cwd: dirname(process.execPath),
+      env: { ...process.env, NoDefaultCurrentDirectoryInExePath: '1' },
+      encoding: 'utf8', timeout: GIT_TIMEOUT_MS, stdio: ['ignore', 'pipe', 'ignore'],
     }).trim();
     return out === '' ? null : out;
   } catch {
