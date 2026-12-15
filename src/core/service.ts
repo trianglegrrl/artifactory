@@ -1,6 +1,9 @@
 import * as artifacts from './artifacts';
 import type { ArtifactDeps } from './artifacts';
-import type { Actor, DatabaseEngine, ProjectSummary, Version } from './types';
+import { databaseMethods } from './databases';
+import type {
+  Actor, DatabaseEngine, DatabaseRecord, ProjectSummary, Statement, StatementResult, TableSchema, Version,
+} from './types';
 
 export type { ArtifactView, EditInput, FileInput, PublishInput } from './artifacts';
 import type { ArtifactView, EditInput, PublishInput } from './artifacts';
@@ -16,7 +19,11 @@ export interface Service {
   versions(artifactId: string): Promise<Version[]>;
   remove(actor: Actor, artifactId: string): Promise<void>;
   projects(): Promise<ProjectSummary[]>;
-  // database methods arrive in Task 7
+  dbCreate(actor: Actor, project: string, name: string): Promise<DatabaseRecord>;
+  dbList(project: string): Promise<DatabaseRecord[]>;
+  dbDrop(actor: Actor, project: string, name: string): Promise<void>;
+  dbQuery(actor: Actor, project: string, name: string, statements: Statement[]): Promise<StatementResult[]>;
+  dbSchema(project: string, name: string): Promise<TableSchema[]>;
 }
 
 function artifactMethods(d: ServiceDeps) {
@@ -33,5 +40,5 @@ function artifactMethods(d: ServiceDeps) {
 }
 
 export function createService(deps: ServiceDeps): Service {
-  return { ...artifactMethods(deps) };
+  return { ...artifactMethods(deps), ...databaseMethods(deps) };
 }
