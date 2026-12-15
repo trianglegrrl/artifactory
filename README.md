@@ -18,7 +18,7 @@ This section runs Artifactory on your machine with mock login, which signs you i
    cp .env.example .env
    ```
 
-3. Edit `.env`. Set `ALLOWED_EMAILS` and `ALLOWED_ACCOUNTS` to your email. Replace `SESSION_SECRET` and the secret in `MACHINE_SECRETS` with random values of at least 32 characters; `openssl rand -hex 32` makes one. Leave `AUTH_MODE=mock`, `BASE_URL`, and `CONTENT_URL` as they are.
+3. Edit `.env`. Set `ALLOWED_EMAILS` and `ALLOWED_ACCOUNTS` to your email. The example leaves `SESSION_SECRET` and `MACHINE_SECRETS` empty, and the server refuses to start until you set them. Generate each secret with `openssl rand -base64 32`, then set `SESSION_SECRET=<secret>` and `MACHINE_SECRETS=laptop:<another secret>`. Leave `AUTH_MODE=mock`, `BASE_URL`, and `CONTENT_URL` as they are.
 
 4. Start the server.
 
@@ -51,16 +51,16 @@ Artifactory reads these settings from environment variables on Node and from Wra
 
 | Name | Required or default | What it does |
 |---|---|---|
-| `BASE_URL` | Required | Public URL of the management app: login, gallery, REST API, and MCP. |
-| `CONTENT_URL` | Required | Public URL of the content app, which serves artifact pages. It must differ from `BASE_URL` in origin. On Cloudflare it must also differ in hostname. |
+| `BASE_URL` | Required | Public origin of the management app: login, gallery, REST API, and MCP. A trailing slash is fine; a path, query, fragment, or credentials is rejected. It must use `https` unless its host is `localhost` or `127.0.0.1`. |
+| `CONTENT_URL` | Required | Public origin of the content app, which serves artifact pages. The same rules as `BASE_URL` apply. It must differ from `BASE_URL` in origin. On Cloudflare it must also differ in hostname. |
 | `AUTH_MODE` | `google` | `google` or `mock`. Mock works only when `BASE_URL` is `localhost` or `127.0.0.1`. |
 | `GOOGLE_CLIENT_ID` | Required when `AUTH_MODE=google` | Google OAuth client ID. |
 | `GOOGLE_CLIENT_SECRET` | Required when `AUTH_MODE=google` | Google OAuth client secret. |
 | `ALLOWED_EMAILS` | Required | Comma-separated emails that may sign in to the gallery and view pages. Matching ignores case. |
 | `ALLOWED_ACCOUNTS` | Required | Comma-separated accounts that machines may act for. An agent names its account on every call. |
-| `SESSION_SECRET` | Required, 32 characters or more | Key that signs session cookies and sign-in codes. |
-| `MACHINE_SECRETS` | Required | Comma-separated `name:secret` pairs, one per machine. Each secret has 32 characters or more, and names and secrets must be unique. A secret cannot contain a comma. |
-| `CDN_ALLOWLIST` | `cdn.jsdelivr.net`, `unpkg.com`, `cdnjs.cloudflare.com`, `esm.sh`, `fonts.googleapis.com`, `fonts.gstatic.com` | Comma-separated hosts that pages may load scripts, styles, fonts, and images from. Setting it replaces the whole default list. |
+| `SESSION_SECRET` | Required, 32 characters or more | Key that signs session cookies and sign-in codes. A value containing `change-me` or `example`, in any case, is rejected. |
+| `MACHINE_SECRETS` | Required | Comma-separated `name:secret` pairs, one per machine. Each secret has 32 characters or more, and names and secrets must be unique. A secret cannot contain a comma, and a secret containing `change-me` or `example` is rejected. |
+| `CDN_ALLOWLIST` | `cdn.jsdelivr.net`, `unpkg.com`, `cdnjs.cloudflare.com`, `esm.sh`, `fonts.googleapis.com`, `fonts.gstatic.com` | Comma-separated hosts that pages may load scripts, styles, fonts, and images from. Setting it replaces the whole default list. Each entry must be a host name, optionally starting with `*.`; anything else stops startup. |
 | `DATA_DIR` | Node only; required | Directory for the metadata database, artifact files, and shared databases. The server creates it. |
 | `HOST` | Node only; `127.0.0.1` | Address both listeners bind to. |
 | `PORT` | Node only; `8787` | Port of the management app. |
