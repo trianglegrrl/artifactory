@@ -76,6 +76,25 @@ describe('checkStatements', () => {
       "SELECT $a(--);PRAGMA temp_store_directory='/tmp'", "SELECT $a(/*);ATTACH DATABASE 'x' AS y;--*/",
       'SELECT 1 FROM t WHERE a = :a(x)', 'SELECT @a(;)']) bad(q);
   });
+  test('rejects a variable directly after a positional parameter', () => {
+    for (const q of [
+      "SELECT ?1$a(--);PRAGMA temp_store_directory='/tmp'",
+      "SELECT ?1$a(/*);ATTACH DATABASE 'x' AS y;--*/",
+      'SELECT ?$a(--)',
+      'SELECT ?12@a', 'SELECT ?1:a', 'SELECT ?1#a',
+      "CREATE VIRTUAL TABLE v USING fts5(?1$a(--));PRAGMA temp_store_directory='/tmp'",
+      "CREATE VIRTUAL TABLE v USING fts5(?1$a(/*));ATTACH DATABASE 'x' AS y;--*/)",
+    ]) bad(q);
+  });
+  test('rejects a variable directly after a number', () => {
+    bad('SELECT 1:a'); bad('SELECT 1@a'); bad('SELECT 1.5:a');
+  });
+  test('accepts positional parameters in expressions', () => {
+    ok('SELECT ?'); ok('SELECT ?1'); ok('SELECT ?1, ?2'); ok('SELECT ?+1'); ok('SELECT ?12*?3');
+  });
+  test('reads non-ASCII characters as identifier characters, as SQLite does', () => {
+    ok('SELECT é$a FROM t'); ok('SELECT xé$a FROM t');
+  });
   test('names positional parameters in the variable error', () => {
     expect(() => checkStatements([{ sql: 'SELECT :name' }])).toThrow(/\?/);
   });
