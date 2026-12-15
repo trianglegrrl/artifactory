@@ -71,5 +71,17 @@ describe('checkStatements', () => {
     bad('SELECT \'' + '€'.repeat(34_000) + "'");
     ok('SELECT \'' + 'x'.repeat(90_000) + "'");
   });
+  test('rejects named and TCL-style variables', () => {
+    for (const q of ['SELECT $a', 'SELECT :name', 'SELECT @x', 'SELECT #1', 'SELECT $a(--)',
+      "SELECT $a(--);PRAGMA temp_store_directory='/tmp'", "SELECT $a(/*);ATTACH DATABASE 'x' AS y;--*/",
+      'SELECT 1 FROM t WHERE a = :a(x)', 'SELECT @a(;)']) bad(q);
+  });
+  test('names positional parameters in the variable error', () => {
+    expect(() => checkStatements([{ sql: 'SELECT :name' }])).toThrow(/\?/);
+  });
+  test('accepts positional parameters and variable characters inside strings and identifiers', () => {
+    ok("SELECT ':a', '$b'"); ok('SELECT ?'); ok('SELECT ?1'); ok("SELECT a->>'$.x' FROM t");
+    ok('SELECT "@x", [#y], `:z` FROM t'); ok('SELECT a$b FROM t'); ok('SELECT 1 -- $a(');
+  });
   test('rejects an empty list', () => { expect(() => checkStatements([])).toThrow(ValidationError); });
 });
