@@ -1,0 +1,115 @@
+import { beforeEach, describe, expect, test } from 'vitest';
+import { ConflictError, NotFoundError, ValidationError } from '../../src/core/errors';
+import type { DatabaseEngine } from '../../src/core/types';
+
+export function describeDatabaseEngine(name: string, make: () => Promise<DatabaseEngine>): void {
+  describe(`DatabaseEngine contract: ${name}`, () => {
+    let e: DatabaseEngine;
+
+    beforeEach(async () => {
+      e = await make();
+    });
+
+    test('exec returns columns, rows, and rowsWritten', async () => {
+      await e.create('d1');
+      const [c, i, s] = await e.exec('d1', [
+        { sql: 'CREATE TABLE t (id INTEGER PRIMARY KEY, name TEXT NOT NULL)' },
+        { sql: 'INSERT INTO t (name) VALUES (?), (?)', params: ['a', 'b'] },
+        { sql: 'SELECT id, name FROM t ORDER BY id' },
+      ]);
+      expect(c.rowsWritten).toBe(0);
+      expect(i.rowsWritten).toBe(2);
+      expect(s).toMatchObject({ columns: ['id', 'name'], rows: [[1, 'a'], [2, 'b']], rowsWritten: 0, truncated: false });
+    });
+
+    test('create on an existing id throws ConflictError', async () => {
+      await e.create('d1');
+      await expect(e.create('d1')).rejects.toBeInstanceOf(ConflictError);
+    });
+
+    test('a failing statement rolls back the whole list', async () => {
+      await e.create('d1');
+      await e.exec('d1', [{ sql: 'CREATE TABLE t (id INTEGER PRIMARY KEY)' }]);
+      await expect(e.exec('d1', [
+        { sql: 'INSERT INTO t (id) VALUES (1)' },
+        { sql: 'INSERT INTO t (id) VALUES (1)' },
+      ])).rejects.toBeInstanceOf(ValidationError);
+      const [s] = await e.exec('d1', [{ sql: 'SELECT count(*) FROM t' }]);
+      expect(s.rows).toEqual([[0]]);
+    });
+
+    test('truncates at 1000 rows and sets the flag', async () => {
+      await e.create('d1');
+      await e.exec('d1', [{ sql: 'CREATE TABLE t (n INTEGER)' }]);
+      await e.exec('d1', [{
+        sql: 'WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c WHERE x < 1001) INSERT INTO t SELECT x FROM c',
+      }]);
+      const [s] = await e.exec('d1', [{ sql: 'SELECT n FROM t' }]);
+      expect(s.rows).toHaveLength(1000);
+      expect(s.truncated).toBe(true);
+      const [exact] = await e.exec('d1', [{ sql: 'SELECT n FROM t LIMIT 1000' }]);
+      expect(exact.truncated).toBe(false);
+    });
+
+    test('schema lists tables, columns, and indexes, hiding internal tables', async () => {
+      await e.create('d1');
+      await e.exec('d1', [
+        { sql: 'CREATE TABLE t (id INTEGER PRIMARY KEY, name TEXT NOT NULL, age INTEGER)' },
+        { sql: 'CREATE UNIQUE INDEX t_name ON t (name)' },
+        { sql: 'CREATE INDEX t_age_name ON t (age, name)' },
+      ]);
+      const schema = await e.schema('d1');
+      expect(schema.map((t) => t.name)).toEqual(['t']);
+      expect(schema.some((t) => /^(sqlite_|__cf_|__miniflare_)/.test(t.name))).toBe(false);
+      expect(schema[0].columns).toEqual([
+        { name: 'id', type: 'INTEGER', notNull: false, primaryKey: true },
+        { name: 'name', type: 'TEXT', notNull: true, primaryKey: false },
+        { name: 'age', type: 'INTEGER', notNull: false, primaryKey: false },
+      ]);
+      expect(schema[0].indexes).toContainEqual({ name: 't_name', unique: true, columns: ['name'] });
+      expect(schema[0].indexes).toContainEqual({ name: 't_age_name', unique: false, columns: ['age', 'name'] });
+    });
+
+    test('databases are isolated', async () => {
+      await e.create('d1');
+      await e.create('d2');
+      await e.exec('d1', [{ sql: 'CREATE TABLE only_in_d1 (x INTEGER)' }]);
+      expect((await e.schema('d1')).map((t) => t.name)).toEqual(['only_in_d1']);
+      expect(await e.schema('d2')).toEqual([]);
+    });
+
+    test('drop removes the data; exec on a dropped id throws NotFoundError', async () => {
+      await e.create('d1');
+      await e.exec('d1', [{ sql: 'CREATE TABLE t (x INTEGER)' }]);
+      await e.drop('d1');
+      await expect(e.exec('d1', [{ sql: 'SELECT 1' }])).rejects.toBeInstanceOf(NotFoundError);
+      await e.create('d1');
+      expect(await e.schema('d1')).toEqual([]);
+    });
+
+    test('exec on an unknown id throws NotFoundError', async () => {
+      await expect(e.exec('nope', [{ sql: 'SELECT 1' }])).rejects.toBeInstanceOf(NotFoundError);
+    });
+
+    test('a SQL error surfaces as ValidationError with the SQLite message', async () => {
+      await e.create('d1');
+      await expect(e.exec('d1', [{ sql: 'SELECT * FROM missing' }])).rejects.toThrow(/no such table: missing/);
+      await expect(e.exec('d1', [{ sql: 'SELECT * FROM missing' }])).rejects.toBeInstanceOf(ValidationError);
+    });
+
+    test('guard rejections surface as ValidationError', async () => {
+      await e.create('d1');
+      await expect(e.exec('d1', [{ sql: 'PRAGMA user_version' }])).rejects.toBeInstanceOf(ValidationError);
+    });
+
+    test('returns JSON-safe integers and keeps blobs as bytes', async () => {
+      await e.create('d1');
+      const [s] = await e.exec('d1', [
+        { sql: 'SELECT 9007199254740993 AS big, 5 AS small, x\'0102\' AS b' },
+      ]);
+      expect(s.rows[0][0]).toBe('9007199254740993');
+      expect(s.rows[0][1]).toBe(5);
+      expect(Array.from(s.rows[0][2] as Uint8Array)).toEqual([1, 2]);
+    });
+  });
+}

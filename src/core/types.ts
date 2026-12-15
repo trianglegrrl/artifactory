@@ -97,3 +97,30 @@ export interface BlobStore {
   /** Resolves when the hash is absent. */
   delete(hash: string): Promise<void>;
 }
+
+export type Statement = { sql: string; params?: unknown[] };
+
+export type StatementResult = {
+  columns: string[];
+  rows: unknown[][];
+  /** Rows the statement changed; 0 for a SELECT and for DDL. */
+  rowsWritten: number;
+  /** True when the statement had more than 1,000 rows and the rest were dropped. */
+  truncated: boolean;
+};
+
+export type TableSchema = {
+  name: string;
+  columns: { name: string; type: string; notNull: boolean; primaryKey: boolean }[];
+  indexes: { name: string; unique: boolean; columns: string[] }[];
+};
+
+/** Runs guarded SQL against isolated databases, one per id. */
+export interface DatabaseEngine {
+  /** Throws ConflictError when the id exists and ValidationError when the id is malformed. */
+  create(id: string): Promise<void>;
+  drop(id: string): Promise<void>;
+  /** Runs all statements in one transaction. Throws NotFoundError for an unknown id and ValidationError for rejected or failing SQL. */
+  exec(id: string, statements: Statement[]): Promise<StatementResult[]>;
+  schema(id: string): Promise<TableSchema[]>;
+}

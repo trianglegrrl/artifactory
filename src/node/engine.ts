@@ -1,0 +1,110 @@
+import Database from 'better-sqlite3';
+import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { ConflictError, NotFoundError, ValidationError } from '../core/errors';
+import { checkStatements, MAX_ROWS } from '../core/sql-guard';
+import type { DatabaseEngine, Statement, StatementResult, TableSchema } from '../core/types';
+
+const ID_PATTERN = /^[a-z0-9]+$/;
+const HIDDEN_TABLE = /^(sqlite_|__cf_|__miniflare_)/;
+
+const toJsonSafe = (v: unknown): unknown => {
+  if (typeof v === 'bigint') return Number.isSafeInteger(Number(v)) ? Number(v) : v.toString();
+  if (Buffer.isBuffer(v)) return new Uint8Array(v);
+  return v;
+};
+
+function toBindable(v: unknown): unknown {
+  if (typeof v === 'boolean') return v ? 1 : 0;
+  if (v instanceof Uint8Array) return Buffer.from(v);
+  if (v === null || ['string', 'number', 'bigint'].includes(typeof v)) return v;
+  throw new ValidationError('Parameters must be strings, numbers, booleans, null, or bytes.');
+}
+
+function runStatement(db: Database.Database, s: Statement): StatementResult {
+  const stmt = db.prepare(s.sql).safeIntegers(true);
+  const params = (s.params ?? []).map(toBindable);
+  if (!stmt.reader) {
+    return { columns: [], rows: [], rowsWritten: stmt.run(...params).changes, truncated: false };
+  }
+  const rows: unknown[][] = [];
+  let truncated = false;
+  for (const row of stmt.raw(true).iterate(...params) as Iterable<unknown[]>) {
+    if (rows.length === MAX_ROWS) {
+      truncated = true;
+      break;
+    }
+    rows.push(row.map(toJsonSafe));
+  }
+  return { columns: stmt.columns().map((c) => c.name), rows, rowsWritten: 0, truncated };
+}
+
+function assertId(id: string): void {
+  if (!ID_PATTERN.test(id)) throw new ValidationError('Database id must match [a-z0-9]+.');
+}
+
+export function openNodeEngine(dir: string): DatabaseEngine {
+  const fileFor = (id: string): string => join(dir, `${id}.sqlite`);
+
+  const open = (id: string): Database.Database => {
+    assertId(id);
+    if (!existsSync(fileFor(id))) throw new NotFoundError(`Database ${id} does not exist.`);
+    return new Database(fileFor(id), { fileMustExist: true });
+  };
+
+  const withDb = <T>(id: string, fn: (db: Database.Database) => T): T => {
+    const db = open(id);
+    try {
+      return fn(db);
+    } catch (err) {
+      if (err instanceof ValidationError) throw err;
+      throw new ValidationError(err instanceof Error ? err.message : String(err));
+    } finally {
+      db.close();
+    }
+  };
+
+  return {
+    async create(id) {
+      assertId(id);
+      mkdirSync(dir, { recursive: true });
+      try {
+        writeFileSync(fileFor(id), '', { flag: 'wx' });
+      } catch (err) {
+        if ((err as NodeJS.ErrnoException).code === 'EEXIST') throw new ConflictError(`Database ${id} already exists.`);
+        throw err;
+      }
+    },
+    async drop(id) {
+      assertId(id);
+      for (const suffix of ['', '-wal', '-shm', '-journal']) rmSync(fileFor(id) + suffix, { force: true });
+    },
+    async exec(id, statements) {
+      checkStatements(statements);
+      return withDb(id, (db) => db.transaction(() => statements.map((s) => runStatement(db, s)))());
+    },
+    async schema(id) {
+      return withDb(id, readSchema);
+    },
+  };
+}
+
+function readSchema(db: Database.Database): TableSchema[] {
+  const tables = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name").all() as { name: string }[];
+  return tables
+    .filter((t) => !HIDDEN_TABLE.test(t.name))
+    .map(({ name }) => {
+      const columns = (db.prepare('SELECT name, type, "notnull", pk FROM pragma_table_info(?) ORDER BY cid').all(name) as
+        { name: string; type: string; notnull: number; pk: number }[])
+        .map((c) => ({ name: c.name, type: c.type, notNull: c.notnull === 1, primaryKey: c.pk > 0 }));
+      const indexes = (db.prepare('SELECT name, "unique" FROM pragma_index_list(?) ORDER BY seq').all(name) as
+        { name: string; unique: number }[])
+        .map((ix) => ({
+          name: ix.name,
+          unique: ix.unique === 1,
+          columns: (db.prepare('SELECT name FROM pragma_index_info(?) ORDER BY seqno').all(ix.name) as { name: string }[])
+            .map((c) => c.name),
+        }));
+      return { name, columns, indexes };
+    });
+}
