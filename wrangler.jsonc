@@ -1,0 +1,27 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "artifactory",
+  "main": "src/cloudflare/worker.ts",
+  "compatibility_date": "2026-08-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "artifactory",
+      // Placeholder. Deployment fills in the real D1 database id.
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "r2_buckets": [
+    {
+      "binding": "BLOBS",
+      // Placeholder. Deployment fills in the real bucket name.
+      "bucket_name": "artifactory-blobs"
+    }
+  ],
+  "durable_objects": {
+    "bindings": [{ "name": "SHARED_DB", "class_name": "SharedDatabase" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["SharedDatabase"] }]
+}

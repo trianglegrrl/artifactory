@@ -10,7 +10,7 @@
     "test": "vitest run",
     "test:workers": "vitest run --config vitest.workers.config.ts",
     "test:all": "npm test && npm run test:workers",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.workers.json",
     "dev": "tsx watch src/node/server.ts",
     "dev:worker": "wrangler dev",
     "build:plugins": "node scripts/build-plugins.mjs"
