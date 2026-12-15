@@ -1,7 +1,5 @@
 import { ValidationError } from './errors';
 
-export { contentTypeFor } from './content-type';
-
 const ALPHABET = 'abcdefghijklmnopqrstuvwxyz0123456789';
 const ID_LENGTH = 12;
 const UNBIASED_LIMIT = 252; // the largest multiple of 36 that fits in a byte
@@ -15,10 +13,6 @@ export function newId(): string {
     }
   }
   return id;
-}
-
-export function slugify(name: string): string {
-  return name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
 }
 
 export function checkProjectSlug(s: string): void {
