@@ -40,6 +40,13 @@ export async function sign(
 
 /** Returns the payload, or null for any token that is malformed, forged, for another purpose, or expired. */
 export async function verify<T>(secret: string, purpose: Purpose, token: string, now: Date): Promise<T | null> {
+  return (await verifyWithExpiry<T>(secret, purpose, token, now))?.payload ?? null;
+}
+
+/** Like verify, and also returns the expiry the token was signed with. */
+export async function verifyWithExpiry<T>(
+  secret: string, purpose: Purpose, token: string, now: Date,
+): Promise<{ payload: T; expiresAt: Date } | null> {
   if (!/^[0-9A-Za-z_.-]+$/.test(token)) return null;
   const parts = token.split('.');
   if (parts.length !== 3 || !/^(0|[1-9]\d{0,14})$/.test(parts[0]!)) return null;
@@ -54,7 +61,7 @@ export async function verify<T>(secret: string, purpose: Purpose, token: string,
   );
   if (!ok || now.getTime() / 1000 >= expiry) return null;
   try {
-    return JSON.parse(decoder.decode(bodyBytes)) as T;
+    return { payload: JSON.parse(decoder.decode(bodyBytes)) as T, expiresAt: new Date(expiry * 1000) };
   } catch {
     return null;
   }

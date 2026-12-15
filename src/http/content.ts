@@ -59,7 +59,7 @@ async function servePage(c: Context, deps: AppDeps): Promise<Response> {
   if (target.path !== INDEX) return c.body(file.bytes as Uint8Array<ArrayBuffer>, 200);
   const artifact = await deps.meta.getArtifact(target.artifactId);
   if (!artifact) return notFoundText(c);
-  return c.body(injectScript(new TextDecoder().decode(file.bytes), artifact.project, artifact.id), 200);
+  return c.body(injectScript(new TextDecoder('utf-8', { ignoreBOM: true }).decode(file.bytes), artifact.project, artifact.id), 200);
 }
 
 /** Sets the headers every content response carries, the policy included, so any HTML file is covered; sets no CORS header. */
@@ -69,6 +69,8 @@ function contentHeaders(policy: string): MiddlewareHandler {
     c.header('X-Content-Type-Options', 'nosniff');
     c.header('Referrer-Policy', 'no-referrer');
     c.header('Cross-Origin-Resource-Policy', 'same-origin');
+    c.header('X-DNS-Prefetch-Control', 'off');
+    c.header('Cache-Control', 'private, no-store');
     await next();
   };
 }

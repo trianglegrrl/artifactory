@@ -3,7 +3,7 @@ import { getCookie } from 'hono/cookie';
 import type { AppDeps } from './management';
 import { fail } from './respond';
 import { SESSION_TTL_SECONDS, clearCookie, cookieName, safeReturn, setCookie } from './session';
-import { sign, verify } from './tokens';
+import { sign, verify, verifyWithExpiry } from './tokens';
 
 export type ContentEnv = { Variables: { email: string } };
 
@@ -52,24 +52,18 @@ type Handoff = { email?: unknown; nonce?: unknown };
 /** Returns the email of a valid, allowlisted, unused handoff code, and marks the code used. */
 async function redeem(deps: AppDeps, code: string | undefined): Promise<string | null> {
   if (!code) return null;
-  const payload = await verify<Handoff>(deps.config.sessionSecret, 'handoff', code, deps.now());
-  if (!payload) return null;
-  const { email, nonce } = payload;
+  const verified = await verifyWithExpiry<Handoff>(deps.config.sessionSecret, 'handoff', code, deps.now());
+  if (!verified) return null;
+  const { email, nonce } = verified.payload;
   if (typeof email !== 'string' || typeof nonce !== 'string' || nonce === '') return null;
   if (!deps.config.allowedEmails.includes(email)) return null;
-  // verify() accepted the token, so its first part is the expiry in whole seconds.
-  const expiresAt = new Date(Number(code.split('.')[0]) * 1000).toISOString();
-  return (await deps.meta.useCode(nonce, expiresAt)) ? email : null;
+  return (await deps.meta.useCode(nonce, verified.expiresAt.toISOString())) ? email : null;
 }
 
 /** Routes under /auth on the content origin: accept a handoff code, and clear the content cookie. */
 export function contentAuthRoutes(deps: AppDeps): Hono {
   const { config } = deps;
   const auth = new Hono();
-  auth.use('*', async (c, next) => {
-    await next();
-    c.header('Cache-Control', 'no-store');
-  });
   auth.get('/accept', async (c) => {
     const email = await redeem(deps, c.req.query('code'));
     if (!email) return c.text(BAD_CODE, 403);

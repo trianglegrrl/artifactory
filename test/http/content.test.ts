@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, test } from 'vitest';
+import { beforeEach, describe, expect, test, vi } from 'vitest';
 import { createContentApp } from '../../src/http/content';
 import type { AppDeps } from '../../src/http/management';
 import { contentPolicy, pageScript } from '../../src/http/page-script';
@@ -94,7 +94,9 @@ describe('content sign-in', () => {
 
   test('a code for an email off the allowlist returns 403', async () => {
     const code = await handoffCode({ email: 'z@x.com', nonce: 'n1' });
-    expect((await app.request(`/auth/accept?code=${code}`)).status).toBe(403);
+    const res = await app.request(`/auth/accept?code=${code}`);
+    expect(res.status).toBe(403);
+    expect(res.headers.getSetCookie()).toEqual([]);
   });
 
   test('a session cookie presented as a content cookie is rejected', async () => {
@@ -106,6 +108,12 @@ describe('content sign-in', () => {
   test('a content cookie for an email no longer allowed is logged out', async () => {
     const res = await app.request('/a/abc123abc123/', { headers: { cookie: await contentCookie('z@x.com') } });
     expect(res.status).toBe(302);
+  });
+
+  test('a return path over the length limit sends the handoff return=/', async () => {
+    const res = await app.request(`/a/abc123abc123/${'x'.repeat(2100)}`);
+    expect(res.status).toBe(302);
+    expect(res.headers.get('location')).toBe(`${BASE}/auth/handoff?return=${encodeURIComponent('/')}`);
   });
 
   test('clear removes the cookie and sends the viewer to the login page', async () => {
@@ -137,7 +145,7 @@ describe('pages and files', () => {
       + "style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://unpkg.com; "
       + "font-src 'self' data: https://cdn.jsdelivr.net https://unpkg.com; "
       + "img-src 'self' data: blob: https://cdn.jsdelivr.net https://unpkg.com; connect-src 'self'; form-action 'self'; "
-      + "base-uri 'self'; frame-ancestors 'none'",
+      + "base-uri 'self'; frame-ancestors 'none'; object-src 'none'; webrtc 'block'",
     );
   });
 
@@ -145,6 +153,19 @@ describe('pages and files', () => {
     const a = await page('<h1>hi</h1>');
     const text = await (await get(`/a/${a.id}/`)).text();
     expect(text).toMatch(/^<script>[\s\S]*window\.artifactory[\s\S]*<\/script><h1>hi<\/h1>$/);
+  });
+
+  test('injects after a leading doctype when there is no head element', async () => {
+    const a = await page('\uFEFF \n<!DOCTYPE html><h1>hi</h1>');
+    const bytes = await (await get(`/a/${a.id}/`)).arrayBuffer();
+    const text = new TextDecoder('utf-8', { ignoreBOM: true }).decode(bytes);
+    expect(text).toMatch(/^\uFEFF \n<!DOCTYPE html><script>[\s\S]*window\.artifactory[\s\S]*<\/script><h1>hi<\/h1>$/);
+  });
+
+  test('skips a head tag inside a comment before the real head', async () => {
+    const a = await page('<!-- <head> --><html><head><title>x</title></head></html>');
+    const text = await (await get(`/a/${a.id}/`)).text();
+    expect(text).toMatch(/^<!-- <head> --><html><head><script>[\s\S]*<\/script><title>x<\/title>/);
   });
 
   test('a missing trailing slash redirects to add it', async () => {
@@ -243,6 +264,7 @@ describe('page queries', () => {
     const a = await withDatabase();
     const res = await query('demo', 'notes', { sql: 'SELECT 1', artifact_id: a.id }, { origin: BASE });
     expect(res.status).toBe(403);
+    expect(await body(res)).toEqual({ success: false, data: null, error: expect.any(String) });
   });
 
   test('rejects a malformed, unknown, or foreign artifact id with 400', async () => {
@@ -253,7 +275,7 @@ describe('page queries', () => {
       expect(res.status, String(id)).toBe(400);
       expect((await body(res)).success).toBe(false);
     }
-    expect(a.id).toMatch(/^[a-z0-9]{12}$/);
+    expect((await query('demo', 'notes', { sql: 'SELECT 1', artifact_id: a.id })).status).toBe(200);
   });
 
   test('rejects a body over 1 MB with 413', async () => {
@@ -289,5 +311,48 @@ describe('isolation', () => {
     expect(script).toContain('"a\\u2028b\\u2029\\u0026\\u003e"');
     expect(script).toContain("credentials: 'same-origin'");
     expect(script).toContain('encodeURIComponent');
+  });
+});
+
+describe('response headers', () => {
+  function expectHeaders(res: Response, label: string) {
+    expect(res.headers.get('content-security-policy'), label).toBe(contentPolicy(deps.config.cdnAllowlist));
+    expect(res.headers.get('x-content-type-options'), label).toBe('nosniff');
+    expect(res.headers.get('referrer-policy'), label).toBe('no-referrer');
+    expect(res.headers.get('cross-origin-resource-policy'), label).toBe('same-origin');
+    expect(res.headers.get('x-dns-prefetch-control'), label).toBe('off');
+    expect(res.headers.get('cache-control'), label).toBe('private, no-store');
+    expect(res.headers.get('access-control-allow-origin'), label).toBeNull();
+  }
+
+  test('every response class carries the security and cache headers', async () => {
+    const a = await page();
+    await deps.service.dbCreate(ACTOR, 'demo', 'notes');
+    const cases: [string, Response, number][] = [
+      ['page', await get(`/a/${a.id}/`), 200],
+      ['redirect', await get(`/a/${a.id}`), 302],
+      ['not found', await get('/nothing'), 404],
+      ['db 401', await app.request('/p/demo/db/notes/schema'), 401],
+      ['origin 403', await query('demo', 'notes', { sql: 'SELECT 1', artifact_id: a.id }, { origin: BASE }), 403],
+      ['service worker 403', await get(`/a/${a.id}/`, { headers: { 'service-worker': 'script' } }), 403],
+      ['accept 302', await app.request(`/auth/accept?code=${await handoffCode({ email: 'a@x.com', nonce: 'h' })}`), 302],
+    ];
+    for (const [label, res, status] of cases) {
+      expect(res.status, label).toBe(status);
+      expectHeaders(res, label);
+    }
+  });
+
+  test('a 500 carries the headers and logs the error without the cookie', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const broken = createContentApp({ ...deps, service: { ...deps.service, file: async () => { throw new Error('boom'); } } });
+    const cookie = await contentCookie();
+    const res = await broken.request('/a/abc123abc123/', { headers: { cookie } });
+    expect(res.status).toBe(500);
+    expect(await res.text()).toBe('Internal error');
+    expectHeaders(res, '500');
+    expect(logged).toHaveBeenCalledOnce();
+    expect(JSON.stringify(logged.mock.calls)).not.toContain(cookie.split('=')[1]);
+    logged.mockRestore();
   });
 });
