@@ -36,7 +36,7 @@ Alaina runs four Claude Code accounts across several machines, often on the same
 - SQLite on Node; D1 on Cloudflare, supported first class.
 - Google login with her own Google Cloud OAuth credentials and an email allowlist set in config.
 - One shared secret per machine. Each tool call carries the account identity, taken from the account logged in to the coding harness, and every create and update is logged with it. The account is not an environment variable, because she switches accounts with `/login`.
-- Pages may load scripts, styles, and fonts from CDNs.
+- Pages may load scripts, styles, and fonts from a short CDN allowlist (cdnjs and Google Fonts). Pages ship other libraries as files in the artifact; on 2026-12-15 Alaina removed the npm-wide CDNs from the default.
 - Shared databases use real SQL: one SQLite file per database on Node, one Durable Object per database on Cloudflare.
 - Pages are served from a second hostname with its own login.
 - A `.artifactory.json` file in the project root names the project. A Claude Code hook in the plugin creates it.
@@ -140,7 +140,7 @@ Each page response carries a Content Security Policy:
 - Scripts, styles, fonts, and images load from the content origin and from the hosts in `CDN_ALLOWLIST`. Inline scripts and styles are allowed.
 - `connect-src` and `form-action` allow only the content origin, so a script cannot send data elsewhere by `fetch` or a form.
 
-The default allowlist is `cdn.jsdelivr.net`, `unpkg.com`, `cdnjs.cloudflare.com`, `esm.sh`, `fonts.googleapis.com`, and `fonts.gstatic.com`.
+The default allowlist is `cdnjs.cloudflare.com`, `fonts.googleapis.com`, and `fonts.gstatic.com`. On 2026-12-15 Alaina removed `cdn.jsdelivr.net`, `unpkg.com`, and `esm.sh` from the default because each serves all of npm; pages ship those libraries as files.
 
 One limit remains. All pages share the content origin, so a compromised script from an allowlisted CDN could read other projects' pages and databases while Alaina has a page open. The policy makes sending that data out hard, not impossible. Closing this would require a hostname per project, which a tailnet cannot provide.
 
