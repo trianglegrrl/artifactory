@@ -1,0 +1,88 @@
+export type Actor = {
+  account: string;
+  machine: string;
+  hostname?: string;
+  directory?: string;
+  artifactId?: string;
+};
+
+export type Project = { slug: string; name: string; createdAt: string };
+
+export type ProjectSummary = Project & { artifactCount: number; databaseCount: number; updatedAt: string };
+
+export type Artifact = {
+  id: string;
+  project: string;
+  title: string;
+  description: string;
+  currentVersion: number;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type Version = {
+  artifactId: string;
+  number: number;
+  label: string | null;
+  account: string;
+  machine: string;
+  hostname: string | null;
+  directory: string | null;
+  createdAt: string;
+};
+
+export type FileRow = {
+  artifactId: string;
+  version: number;
+  path: string;
+  contentType: string;
+  size: number;
+  hash: string;
+};
+
+export type DatabaseRecord = {
+  id: string;
+  project: string;
+  name: string;
+  account: string;
+  machine: string;
+  createdAt: string;
+};
+
+export type AuditEntry = {
+  at: string;
+  machine: string;
+  account: string;
+  action: string;
+  target: string;
+  detail: string | null;
+};
+
+export interface MetadataStore {
+  getProject(slug: string): Promise<Project | null>;
+  listProjects(): Promise<ProjectSummary[]>;
+  createProject(p: Project): Promise<void>;
+  getArtifact(id: string): Promise<Artifact | null>;
+  /** Newest first. */
+  listArtifacts(project?: string): Promise<Artifact[]>;
+  /**
+   * Writes the artifact row (insert or update), the version, and its files atomically.
+   * Throws ConflictError when version.number already exists for the artifact.
+   */
+  createVersion(artifact: Artifact, version: Version, files: FileRow[]): Promise<void>;
+  /** Newest first. */
+  listVersions(artifactId: string): Promise<Version[]>;
+  listFiles(artifactId: string, version: number): Promise<FileRow[]>;
+  /** Returns the hashes that no file references any more. */
+  deleteArtifact(id: string): Promise<string[]>;
+  getDatabase(project: string, name: string): Promise<DatabaseRecord | null>;
+  listDatabases(project: string): Promise<DatabaseRecord[]>;
+  /** Throws ConflictError on a duplicate name within the project. */
+  createDatabase(d: DatabaseRecord): Promise<void>;
+  deleteDatabase(id: string): Promise<void>;
+  addAudit(e: AuditEntry): Promise<void>;
+  /** Newest first. */
+  listAudit(limit: number): Promise<AuditEntry[]>;
+  /** Returns false when the nonce was used before. */
+  useCode(nonce: string, expiresAt: string): Promise<boolean>;
+}
