@@ -27,7 +27,8 @@ async function countRows(deps: AppDeps, email: string, project: string, db: stri
     return typeof value === 'number' ? value : Number.isFinite(Number(value)) ? Number(value) : null;
   } catch (err) {
     const reason = err instanceof Error ? err.name : 'unknown error';
-    console.error(`Row count failed for ${project}/${db} table "${table}": ${reason}`);
+    // JSON quoting keeps a line break or quote in an identifier from forging a log line.
+    console.error(`Row count failed for ${JSON.stringify(`${project}/${db}`)} table ${JSON.stringify(table)}: ${reason}`);
     return null;
   }
 }
@@ -41,7 +42,8 @@ async function tableCount(deps: AppDeps, project: string, db: string): Promise<n
   try {
     return (await deps.service.dbSchema(project, db)).length;
   } catch (err) {
-    console.error(`Schema read failed for ${project}/${db}: ${err instanceof Error ? err.name : 'unknown error'}`);
+    const reason = err instanceof Error ? err.name : 'unknown error';
+    console.error(`Schema read failed for ${JSON.stringify(`${project}/${db}`)}: ${reason}`);
     return null;
   }
 }
