@@ -1,0 +1,13 @@
+{
+  "name": "artifactory",
+  "description": "The Artifactory plugin for Claude Code.",
+  "owner": { "name": "Artifactory" },
+  "plugins": [
+    {
+      "name": "artifactory",
+      "source": "./plugins/claude-code",
+      "description": "Publish HTML artifacts and query shared project databases on a self-hosted Artifactory server.",
+      "category": "productivity"
+    }
+  ]
+}
