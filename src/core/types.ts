@@ -60,28 +60,30 @@ export type AuditEntry = {
 
 export interface MetadataStore {
   getProject(slug: string): Promise<Project | null>;
+  /** Returns at most 1,000 rows. */
   listProjects(): Promise<ProjectSummary[]>;
   createProject(p: Project): Promise<void>;
   getArtifact(id: string): Promise<Artifact | null>;
-  /** Newest first. */
+  /** Newest first; returns at most 1,000 rows. */
   listArtifacts(project?: string): Promise<Artifact[]>;
   /**
    * Writes the artifact row (insert or update), the version, and its files atomically.
    * Throws ConflictError when version.number already exists for the artifact.
    */
   createVersion(artifact: Artifact, version: Version, files: FileRow[]): Promise<void>;
-  /** Newest first. */
+  /** Newest first; returns at most 1,000 rows. */
   listVersions(artifactId: string): Promise<Version[]>;
   listFiles(artifactId: string, version: number): Promise<FileRow[]>;
-  /** Returns the hashes that no file references any more. */
+  /** Returns the hashes no file references now; a concurrent publish may re-reference them, so delete blobs best-effort. */
   deleteArtifact(id: string): Promise<string[]>;
   getDatabase(project: string, name: string): Promise<DatabaseRecord | null>;
+  /** Returns at most 1,000 rows. */
   listDatabases(project: string): Promise<DatabaseRecord[]>;
   /** Throws ConflictError on a duplicate name within the project. */
   createDatabase(d: DatabaseRecord): Promise<void>;
   deleteDatabase(id: string): Promise<void>;
   addAudit(e: AuditEntry): Promise<void>;
-  /** Newest first. */
+  /** Newest first; returns at most 1,000 rows. */
   listAudit(limit: number): Promise<AuditEntry[]>;
   /** Returns false when the nonce was used before. */
   useCode(nonce: string, expiresAt: string): Promise<boolean>;
